@@ -6,8 +6,8 @@
 // a building would otherwise never split.
 import type { MapPlace } from './model';
 
-/** Pins whose centers are closer than this (in screen points) are grouped. */
-const GROUP_PTS = 44;
+/** Pins or bubbles closer than this on screen (in points) are merged. */
+const GROUP_PTS = 46;
 /** Zoomed in further than this latitude span, every place gets its own pin. */
 export const GROUP_MIN_DELTA = 0.004;
 
@@ -19,7 +19,7 @@ export type PlaceGroup = Readonly<{
   places: ReadonlyArray<MapPlace>;
 }>;
 
-type Draft = { latitude: number; longitude: number; places: MapPlace[]; solo: boolean };
+type Item = { x: number; y: number; places: Array<{ place: MapPlace; order: number }>; solo: boolean };
 
 /** Screen points per degree of latitude, for a map `viewHeight` points tall. */
 export function ptsPerDegree(latitudeDelta: number, viewHeight: number): number {
@@ -28,8 +28,10 @@ export function ptsPerDegree(latitudeDelta: number, viewHeight: number): number 
 
 /**
  * Groups `places` (nearest first) for a map showing `latitudeDelta` over
- * `viewHeight` points. The first place of a group anchors it; the bubble sits
- * at the group's average position.
+ * `viewHeight` points. Repeatedly merges the two closest pins or bubbles on
+ * screen until none are closer than one pin width, so bubbles never overlap
+ * each other or a pin they could hold. A bubble sits at its places' average
+ * position.
  */
 export function groupPlaces(
   places: ReadonlyArray<MapPlace>,
@@ -38,34 +40,58 @@ export function groupPlaces(
   keepSingle?: string | null,
 ): ReadonlyArray<PlaceGroup> {
   const grouping = latitudeDelta >= GROUP_MIN_DELTA;
-  const radiusLat = GROUP_PTS / ptsPerDegree(latitudeDelta, viewHeight);
-  const drafts: Draft[] = [];
+  const ppd = ptsPerDegree(latitudeDelta, viewHeight);
+  const lat0 = places.length ? places.reduce((s, p) => s + p.lat, 0) / places.length : 0;
+  const cos0 = Math.max(0.2, Math.cos((lat0 * Math.PI) / 180));
 
-  for (const p of places) {
-    const solo = !grouping || p.source === 'goswing' || p.id === keepSingle;
-    const radiusLng = radiusLat / Math.max(0.2, Math.cos((p.lat * Math.PI) / 180));
-    const into = solo
-      ? undefined
-      : drafts.find(
-          (d) => !d.solo && Math.abs(d.latitude - p.lat) < radiusLat && Math.abs(d.longitude - p.lng) < radiusLng,
-        );
-    if (into) into.places.push(p);
-    else drafts.push({ latitude: p.lat, longitude: p.lng, places: [p], solo });
+  const items: Item[] = places.map((p, order) => ({
+    x: p.lng * ppd * cos0,
+    y: -p.lat * ppd,
+    places: [{ place: p, order }],
+    solo: !grouping || p.source === 'goswing' || p.id === keepSingle,
+  }));
+
+  if (grouping) {
+    for (;;) {
+      let best: [number, number] | null = null;
+      let bestD = GROUP_PTS;
+      for (let i = 0; i < items.length; i++) {
+        if (items[i].solo) continue;
+        for (let j = i + 1; j < items.length; j++) {
+          if (items[j].solo) continue;
+          const d = Math.hypot(items[i].x - items[j].x, items[i].y - items[j].y);
+          if (d < bestD) {
+            bestD = d;
+            best = [i, j];
+          }
+        }
+      }
+      if (!best) break;
+      const [i, j] = best;
+      const merged = [...items[i].places, ...items[j].places].sort((a, b) => a.order - b.order);
+      const n = merged.length;
+      items[i] = {
+        x: merged.reduce((s, m) => s + m.place.lng, 0) / n * ppd * cos0,
+        y: -(merged.reduce((s, m) => s + m.place.lat, 0) / n) * ppd,
+        places: merged,
+        solo: false,
+      };
+      items.splice(j, 1);
+    }
   }
 
-  return drafts.map((d) => {
-    if (d.places.length === 1) {
-      const p = d.places[0];
-      return { key: p.id, latitude: p.lat, longitude: p.lng, places: d.places };
-    }
-    const n = d.places.length;
-    return {
-      key: `group-${d.places[0].id}`,
-      latitude: d.places.reduce((s, p) => s + p.lat, 0) / n,
-      longitude: d.places.reduce((s, p) => s + p.lng, 0) / n,
-      places: d.places,
-    };
-  });
+  return items
+    .sort((a, b) => a.places[0].order - b.places[0].order)
+    .map((it) => {
+      const ps = it.places.map((m) => m.place);
+      if (ps.length === 1) return { key: ps[0].id, latitude: ps[0].lat, longitude: ps[0].lng, places: ps };
+      return {
+        key: `group-${ps[0].id}`,
+        latitude: ps.reduce((s, p) => s + p.lat, 0) / ps.length,
+        longitude: ps.reduce((s, p) => s + p.lng, 0) / ps.length,
+        places: ps,
+      };
+    });
 }
 
 /**

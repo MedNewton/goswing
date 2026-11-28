@@ -269,14 +269,15 @@ export const GroupPin = memo(function GroupPin({
     <Marker
       identifier={`group-${id}`}
       coordinate={{ latitude, longitude }}
-      anchor={{ x: 0.5, y: 0.5 }}
+      // Same anchor as place pins (left edge, middle), so a bubble sits where its pins were.
+      anchor={{ x: 0, y: 0.5 }}
       onPress={() => onPress(id)}
       tracksViewChanges={tracking}
       zIndex={8}
       accessibilityLabel={accessibilityLabel}
     >
-      {/* Padding leaves room for the shadow. */}
-      <View style={{ padding: 5 }} accessibilityLabel={accessibilityLabel}>
+      {/* Padding leaves room for the shadow (none on the left, where the anchor is). */}
+      <View style={{ paddingVertical: 5, paddingRight: 5 }} accessibilityLabel={accessibilityLabel}>
         <View
           style={{
             minWidth: size,
