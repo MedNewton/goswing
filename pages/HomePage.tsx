@@ -111,7 +111,8 @@ function Shell({ userId }: Readonly<{ userId: string }>): ReactElement {
         stacked out of sight rather than set to display: none, which detaches
         their native views: the Google map came back frozen and reset.
       */}
-      <View className="flex-1">
+      {/* Not flattened: the zIndex of the screens inside must stay inside, under the tab bar. */}
+      <View className="flex-1" collapsable={false}>
         {TAB_ROOTS.map(({ key, Root }) => {
           if (!visited.has(key)) return null;
           const shown = !top && nav.tab === key;
