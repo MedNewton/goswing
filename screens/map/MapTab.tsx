@@ -28,6 +28,7 @@ import PopupSheet from './components/PopupSheet';
 import EventPopup from './components/EventPopup';
 import VenueSection, { type VenueInfo } from './components/VenueSection';
 import MapSearch, { type SearchResult } from './components/MapSearch';
+import { MAP_LAND, MAP_STYLES, STYLE_ORDER, type MapStyleKey } from './mapStyles';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 /** Google on Android and iOS dev/prod builds; Apple Maps in Expo Go on iOS. */
@@ -48,21 +49,6 @@ const LABEL_DELTA = 0.06;
 const MAX_PLACE_PINS = 40;
 /** Only the nearest few places carry a name label (the rest are icons). */
 const MAX_LABELS = 12;
-
-/** Light Google style close to the prototype; hides Google's own business POIs. */
-const MAP_STYLE = [
-  { elementType: 'geometry', stylers: [{ color: '#EEF0EB' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#8A8799' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#FFFFFF' }] },
-  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#DCE8D3' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
-  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#BCDCF0' }] },
-  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#6E8FA6' }] },
-];
 
 type Popup = Readonly<{ kind: 'event'; id: string }> | Readonly<{ kind: 'place'; id: string }>;
 
@@ -88,6 +74,8 @@ export default function MapTab(): ReactElement {
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [mapKind, setMapKind] = useState<MapKind>('standard');
+  // STYLE PREVIEW (temporary): cycle through the style options.
+  const [mapStyle, setMapStyle] = useState<MapStyleKey>('light');
   const pendingGps = useRef<boolean>(false);
 
   const { places, onRegion: loadPlacesFor } = useMapPlaces(location.label);
@@ -434,14 +422,14 @@ export default function MapTab(): ReactElement {
   const controlsBottom = carouselBottom + (carouselItems.length ? CAROUSEL_HEIGHT : stateCard ? stateCard + 16 : 0) + 8;
 
   return (
-    <View className="flex-1" style={{ backgroundColor: gs.mapLand }}>
+    <View className="flex-1" style={{ backgroundColor: MAP_LAND[mapStyle] }}>
       <MapView
         ref={mapRef}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         provider={PROVIDER}
         initialRegion={initialRegion}
         mapType={mapKind === 'satellite' ? 'hybrid' : 'standard'}
-        customMapStyle={mapKind === 'standard' ? MAP_STYLE : undefined}
+        customMapStyle={mapKind === 'standard' ? MAP_STYLES[mapStyle] : undefined}
         showsUserLocation={!!location.coords}
         showsMyLocationButton={false}
         showsCompass={false}
@@ -501,6 +489,17 @@ export default function MapTab(): ReactElement {
           setMenuOpen(false);
         }}
       />
+
+      {/* STYLE PREVIEW (temporary) */}
+      <Pressable
+        onPress={() => setMapStyle((k) => STYLE_ORDER[(STYLE_ORDER.indexOf(k) + 1) % STYLE_ORDER.length])}
+        accessibilityRole="button"
+        accessibilityLabel="Next map style"
+        className="absolute left-4 rounded-full bg-white px-4 py-2"
+        style={{ top: 178, shadowColor: '#14121F', shadowOpacity: 0.14, shadowRadius: 10, shadowOffset: { width: 0, height: 2 } }}
+      >
+        <Text className="text-[13px] font-bold text-ink">Style: {mapStyle} ›</Text>
+      </Pressable>
 
       <MapControls
         bottom={controlsBottom}
