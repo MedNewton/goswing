@@ -47,3 +47,5 @@ yarn-error.*
 # Track design specs even though *.md is ignored
 !docs/superpowers/specs/*.md
 !docs/api/*.md
+# Expo Simulators session config (holds a token)
+.env.eas-simulator
