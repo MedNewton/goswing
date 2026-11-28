@@ -8,7 +8,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "preview:web": "GOSWING_PREVIEW=1 EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_preview expo start --web --port 8099"
+    "preview:web": "GOSWING_PREVIEW=1 EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=pk_test_preview EXPO_PUBLIC_GOSWING_WEB_URL=http://preview-web.local EXPO_PUBLIC_CLERK_USERNAME=1 expo start --web --port 8099"
   },
   "dependencies": {
     "@clerk/clerk-expo": "^2.19.4",
