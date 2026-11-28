@@ -622,6 +622,10 @@ const en = {
   'emailAuth.errCodeExpired': 'That code has expired. Tap “Resend code” to get a new one.',
   'emailAuth.errCodeTooMany': 'Too many attempts. Wait a moment, then resend a code.',
   'emailAuth.errCodeResend': 'We could not send a new code. Please try again.',
+  'emailAuth.signInCodeTitle': "Confirm it’s you",
+  'emailAuth.signInCodeEmail': "We sent a 6-digit code to {{email}} to confirm this sign-in.",
+  'emailAuth.signInCodePhone': "We sent a 6-digit code by SMS to {{phone}} to confirm this sign-in.",
+  'emailAuth.signInCodeTotp': "Enter the 6-digit code from your authenticator app.",
 
   // Edit profile page
   'editProfile.title': 'Edit Profile',
