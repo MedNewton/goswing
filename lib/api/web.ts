@@ -4,10 +4,10 @@
 //   GET {WEB}/api/mobile/places/photo      — Google photo bytes
 //   GET {WEB}/api/mobile/usernames/:name   — username availability
 //
-// {WEB} comes from EXPO_PUBLIC_GOSWING_WEB_URL (no trailing slash), e.g.
-// "https://admin.goswing.com". It is intentionally NOT in .env yet: while it
-// is unset every caller here resolves to null and the app keeps its previous
-// behaviour (no Google details, format-only username check).
+// {WEB} comes from EXPO_PUBLIC_GOSWING_WEB_URL (no trailing slash), set in
+// .env to https://www.gooswing.com. When it is unset every caller here
+// resolves to null and the app falls back (no Google details or nearby places,
+// format-only username check).
 //
 // All routes take the same Clerk session token as the Odoo API
 // (`Authorization: Bearer …`, see lib/api/client.ts). A 503 means "the web app
