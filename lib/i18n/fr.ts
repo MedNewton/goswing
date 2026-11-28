@@ -613,6 +613,18 @@ const fr = {
   'emailAuth.errPasswordWeak': 'Ce mot de passe est trop faible. Veuillez en choisir un plus fort.',
   'emailAuth.errEmailExists': 'Cet e-mail est deja utilise. Essayez de vous connecter.',
   'emailAuth.errCouldNotCreate': 'Impossible de creer votre compte. Veuillez reessayer.',
+  'emailAuth.verifyTitle': 'Vérifiez vos e-mails',
+  'emailAuth.verifyBody': 'Nous avons envoyé un code à 6 chiffres à {{email}}. Saisissez-le pour créer votre compte.',
+  'emailAuth.codeLabel': 'Code de vérification',
+  'emailAuth.verify': 'Vérifier et continuer',
+  'emailAuth.resendCode': 'Renvoyer le code',
+  'emailAuth.codeResent': 'Nous vous avons envoyé un nouveau code.',
+  'emailAuth.useDifferentEmail': 'Utiliser une autre adresse',
+  'emailAuth.errCodeLength': 'Saisissez le code à 6 chiffres reçu par e-mail.',
+  'emailAuth.errCodeIncorrect': 'Ce code est incorrect. Vérifiez l’e-mail et réessayez.',
+  'emailAuth.errCodeExpired': 'Ce code a expiré. Touchez « Renvoyer le code » pour en recevoir un nouveau.',
+  'emailAuth.errCodeTooMany': 'Trop de tentatives. Patientez un instant, puis renvoyez un code.',
+  'emailAuth.errCodeResend': 'Impossible d’envoyer un nouveau code. Veuillez réessayer.',
 
   // Edit profile page
   'editProfile.title': 'Modifier le profil',

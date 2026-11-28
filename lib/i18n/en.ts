@@ -610,6 +610,18 @@ const en = {
   'emailAuth.errPasswordWeak': 'This password is too weak. Please choose a stronger one.',
   'emailAuth.errEmailExists': 'This email is already in use. Try signing in instead.',
   'emailAuth.errCouldNotCreate': 'Could not create your account. Please try again.',
+  'emailAuth.verifyTitle': 'Check your email',
+  'emailAuth.verifyBody': 'We sent a 6-digit code to {{email}}. Enter it to create your account.',
+  'emailAuth.codeLabel': 'Verification code',
+  'emailAuth.verify': 'Verify and continue',
+  'emailAuth.resendCode': 'Resend code',
+  'emailAuth.codeResent': 'We sent you a new code.',
+  'emailAuth.useDifferentEmail': 'Use a different email',
+  'emailAuth.errCodeLength': 'Enter the 6-digit code from the email.',
+  'emailAuth.errCodeIncorrect': 'That code is incorrect. Check the email and try again.',
+  'emailAuth.errCodeExpired': 'That code has expired. Tap “Resend code” to get a new one.',
+  'emailAuth.errCodeTooMany': 'Too many attempts. Wait a moment, then resend a code.',
+  'emailAuth.errCodeResend': 'We could not send a new code. Please try again.',
 
   // Edit profile page
   'editProfile.title': 'Edit Profile',

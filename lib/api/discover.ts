@@ -7,6 +7,7 @@
 //   • Phase 4 review eligibility: GET /v1/me/review-eligibility (route 154)
 // Phase 4 fields are optional and Phase 4 routes return null when unavailable.
 import type { Event } from '@/types/domain';
+import { seatsLeft } from '@/lib/tickets';
 import { getBoundApiCall } from './client';
 import { mapApiEventToUiEvent } from './mapping';
 import type { ApiEvent } from './types';
@@ -90,7 +91,7 @@ export async function getTicketOffers(eventId: string): Promise<ReadonlyArray<Ti
   return listOf(raw).map((r) => {
     const price = num(r.priceCents) ?? 0;
     const sale = num(r.salePriceCents);
-    const seats = num(r.seatsAvailable);
+    const seats = seatsLeft(num(r.seatsMax), num(r.seatsAvailable));
     return {
       id: String(r.id ?? ''),
       name: str(r.name) ?? 'Ticket',

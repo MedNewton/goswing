@@ -1,7 +1,8 @@
 // pages/Helpsupportpage.tsx — Help & support: contact, searchable FAQ and
 // "Report a problem" (opens the mail app with the report filled in).
 import React, { useMemo, useState, type ReactElement } from 'react';
-import { Linking, Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Linking, Platform, Pressable, Text, View } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import Constants from 'expo-constants';
 import { useTranslation } from 'react-i18next';
 import {

@@ -9,7 +9,7 @@ import Svg, { Circle as SvgCircle, Path } from 'react-native-svg';
 import type { Event } from '@/types/domain';
 import { gs } from '@/theme/colors';
 import Cover from '@/components/gs/Cover';
-import { compactCount, eventEnd, eventPriceLabel, eventStart, formatCents, hhmm, isLiveNow, isPast, shortDate } from '@/lib/format';
+import { compactCount, eventEnd, eventPriceLabel, eventStart, formatCents, isLiveNow, isPast, shortDate, timeRangeLabel } from '@/lib/format';
 import { getEventAccess } from '@/lib/supabase/eventAccess';
 import { followOrganizer, unfollowOrganizer } from '@/lib/supabase/organizers';
 import { effectiveCents, fetchOrganizerCard, fetchTicketOffers, type OrganizerCard, type TicketOffer } from '../api';
@@ -136,7 +136,7 @@ export default function EventPopup({
   let when = '';
   if (start) {
     const day = live || sameDay(start, now) ? t('map.pop.tonight') : shortDate(start, i18n.language);
-    when = `${day} · ${hhmm(start)}${end ? ` → ${hhmm(end)}` : ''}`;
+    when = `${day} · ${timeRangeLabel(start, end, i18n.language)}`;
   }
   const host = [event.organizer ? t('map.pop.by', { name: event.organizer }) : null, event.venue ? t('map.pop.at', { venue: event.venue }) : null]
     .filter(Boolean)

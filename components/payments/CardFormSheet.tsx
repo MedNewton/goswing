@@ -2,7 +2,8 @@
 // Profile › Payment methods. Validates locally; the parent decides whether to
 // pay with the card, save it (lib/payments saveCard), or both.
 import React, { useEffect, useState, type ReactElement } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { CreditCard } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 

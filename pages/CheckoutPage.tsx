@@ -10,7 +10,9 @@
 // only change the UI once they answer: until then the copy says honestly that
 // online payment is coming soon.
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { seatsLeft } from '@/lib/tickets';
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import { Apple, Check, CreditCard, Info, MapPin, Plus, QrCode, Store, Tag, X } from 'lucide-react-native';
@@ -19,7 +21,7 @@ import { useTranslation } from 'react-i18next';
 import { Cover, GsButton, GsSheet, softShadow, cx } from '@/components/gs';
 import { Stepper, effectivePriceCents, MAX_TICKETS_PER_ORDER, type TicketQuantities, type TicketType } from '@/components/blocks/TicketQuantitySheet';
 import { gs } from '@/theme/colors';
-import { eventWhenLabel, formatCents, hhmm } from '@/lib/format';
+import { endLabel, eventWhenLabel, formatCents } from '@/lib/format';
 import type { Event } from '@/types/domain';
 import { useProfile } from '@/hooks/profile/useProfile';
 import { useAppNav } from '@/navigation/AppNav';
@@ -130,7 +132,7 @@ export default function CheckoutPage({
               description: r.description ?? tt.description ?? null,
               salePriceCents: r.salePriceCents ?? null,
               doorPriceCents: r.doorPriceCents ?? null,
-              seatsAvailable: r.seatsAvailable ?? null,
+              seatsAvailable: seatsLeft((r as { seatsMax?: unknown }).seatsMax, r.seatsAvailable),
             };
           }),
         );
@@ -358,7 +360,9 @@ export default function CheckoutPage({
   // ── labels ──
   const end = event.endsAtIso ? new Date(event.endsAtIso) : null;
   const whenBase = eventWhenLabel(event, t, locale);
-  const when = whenBase && end && !Number.isNaN(end.getTime()) && !whenBase.includes(hhmm(end)) ? `${whenBase} → ${hhmm(end)}` : whenBase;
+  const startD = event.startsAtIso ? new Date(event.startsAtIso) : null;
+  const endText = startD && end && !Number.isNaN(end.getTime()) ? endLabel(startD, end, locale) : null;
+  const when = whenBase && endText && !whenBase.includes(endText) ? `${whenBase} → ${endText}` : whenBase;
   const venueObj = eventFields && typeof eventFields.venue === 'object' ? eventFields.venue : null;
   const address = venueObj?.addressLine1 ?? eventFields?.addressLine1 ?? null;
   const where = [venueObj?.name ?? event.venue, address ?? event.city].filter(Boolean).join(' · ');
@@ -433,7 +437,7 @@ export default function CheckoutPage({
             {types.map((tt) => {
               const q = quantities[tt.id] ?? 0;
               const price = effectivePriceCents(tt);
-              const left = typeof tt.seatsAvailable === 'number' ? tt.seatsAvailable : typeof tt.inventory === 'number' ? tt.inventory : null;
+              const left = typeof tt.seatsAvailable === 'number' ? tt.seatsAvailable : typeof tt.inventory === 'number' && tt.inventory > 0 ? tt.inventory : null; // 0 / null capacity = no limit
               const canAdd = totalQty < maxPerOrder && (left == null || q < left);
               return (
                 <View key={tt.id} style={{ gap: 8 }}>

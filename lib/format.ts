@@ -95,6 +95,26 @@ export function shortDate(d: Date, locale: string): string {
   return d.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
 }
 
+/** True when an event lasts more than 24 hours (markets, festivals, exhibitions). */
+export function isMultiDay(start: Date, end: Date | null): boolean {
+  return !!end && end.getTime() - start.getTime() > 24 * 3600_000;
+}
+
+/** End of an event: "02:00" for a night, "Sun 4 Jan · 18:00" when it runs for days. */
+export function endLabel(start: Date, end: Date, locale: string): string {
+  return isMultiDay(start, end) ? `${shortDate(end, locale)} · ${hhmm(end)}` : hhmm(end);
+}
+
+/** "21:00 → 02:00", or "03:00 → Sun 4 Jan · 03:00" for a multi-day event. */
+export function timeRangeLabel(start: Date, end: Date | null, locale: string): string {
+  return end ? `${hhmm(start)} → ${endLabel(start, end, locale)}` : hhmm(start);
+}
+
+/** "Sun 15 Nov", or "Sun 15 Nov → Sun 4 Jan" for a multi-day event. */
+export function dateRangeLabel(start: Date, end: Date | null, locale: string): string {
+  return end && isMultiDay(start, end) ? `${shortDate(start, locale)} → ${shortDate(end, locale)}` : shortDate(start, locale);
+}
+
 /**
  * Timing line used on cards and pins:
  * "Live now · until 04:00", "Tonight · 23:00", "Tomorrow · 19:00", "Thu 19 Nov · 19:00".
@@ -104,7 +124,9 @@ export function eventWhenLabel(ev: Event, t: TFunction, locale: string, now: Dat
   if (!s) return '';
   if (isLiveNow(ev, now)) {
     const e = eventEnd(ev);
-    return e ? t('gs.when.liveUntil', { time: hhmm(e) }) : t('gs.when.liveNow');
+    if (!e) return t('gs.when.liveNow');
+    // A market or festival running for days ends on another date, not "until 03:00".
+    return t('gs.when.liveUntil', { time: isMultiDay(s, e) ? shortDate(e, locale) : hhmm(e) });
   }
   if (sameDay(s, now)) return t(s.getHours() >= 18 ? 'gs.when.tonight' : 'gs.when.today', { time: hhmm(s) });
   const tomorrow = new Date(now);

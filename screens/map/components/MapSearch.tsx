@@ -2,7 +2,8 @@
 // are on the map (prototype msearch-search). Tapping a result focuses the map
 // and opens its pop-up.
 import React, { useMemo, useState, type ReactElement } from 'react';
-import { FlatList, Modal, Pressable, Text, TextInput, View } from 'react-native';
+import { FlatList, Modal, Pressable, Text, View } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { Search, X } from 'lucide-react-native';

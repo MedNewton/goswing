@@ -5,7 +5,8 @@
 // full sections. "See all" swaps the sections for a full list (with a back
 // row) inside the tab. Search and filters run on the device.
 import React, { useCallback, useMemo, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, ChevronLeft, Flame, Mic2, Navigation, Search, SearchX, SlidersHorizontal, X } from 'lucide-react-native';
 

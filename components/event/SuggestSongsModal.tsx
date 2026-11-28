@@ -1,20 +1,7 @@
 // components/event/SuggestSongsModal.tsx
 import React, { useEffect, useMemo, useState, type ReactElement } from "react";
-import {
-  Alert,
-  Dimensions,
-  Image,
-  Keyboard,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  TouchableWithoutFeedback,
-  View,
-  type ViewProps,
-} from "react-native";
+import { Alert, Dimensions, Image, Keyboard, Modal, Platform, Pressable, ScrollView, Text, TouchableWithoutFeedback, View, type ViewProps } from "react-native";
+import TextInput from "@/components/ui/AppTextInput";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
