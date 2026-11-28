@@ -25,9 +25,6 @@
         "NSLocationWhenInUseUsageDescription": "GoSwing uses your location to show nearby events and experiences.",
         "NSCalendarsUsageDescription": "GoSwing needs calendar access to add event reminders to your calendar.",
         "NSCalendarsFullAccessUsageDescription": "GoSwing needs calendar access to add event reminders to your calendar."
-      },
-      "config": {
-        "googleMapsApiKey": "AIzaSyAElJiLEaPb1Qg-XjzE8WmjuxrQJkFsw4w"
       }
     },
     "android": {
@@ -51,12 +48,7 @@
         "resizeMode": "contain",
         "backgroundColor": "#0B0B15"
       },
-      "backgroundColor": "#0B0B15",
-      "config": {
-        "googleMaps": {
-          "apiKey": "AIzaSyAElJiLEaPb1Qg-XjzE8WmjuxrQJkFsw4w"
-        }
-      }
+      "backgroundColor": "#0B0B15"
     },
     "plugins": [
       [
@@ -78,7 +70,14 @@
       "expo-web-browser",
       "expo-location",
       "expo-calendar",
-      "expo-localization"
+      "expo-localization",
+      [
+        "react-native-maps",
+        {
+          "iosGoogleMapsApiKey": "AIzaSyAElJiLEaPb1Qg-XjzE8WmjuxrQJkFsw4w",
+          "androidGoogleMapsApiKey": "AIzaSyAElJiLEaPb1Qg-XjzE8WmjuxrQJkFsw4w"
+        }
+      ]
     ],
     "web": {
       "favicon": "./assets/favicon.png"
