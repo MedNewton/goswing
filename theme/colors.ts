@@ -41,10 +41,10 @@ export const gs = {
   danger: '#D92D20',
   dangerSoft: '#FEECEB',
 
-  /** Map base colors (used by the map style and the web preview stub). */
-  mapLand: '#EEF0EC',
-  mapWater: '#BFE3F2',
-  mapPark: '#DCEBD5',
+  /** Map base colors ("pastel" map style; also the event page's mini map). */
+  mapLand: '#FBF6EC',
+  mapWater: '#86D4F5',
+  mapPark: '#BDEBA7',
   mapRoad: '#FFFFFF',
 } as const;
 

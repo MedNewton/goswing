@@ -28,7 +28,7 @@ import PopupSheet from './components/PopupSheet';
 import EventPopup from './components/EventPopup';
 import VenueSection, { type VenueInfo } from './components/VenueSection';
 import MapSearch, { type SearchResult } from './components/MapSearch';
-import { MAP_LAND, MAP_STYLES, STYLE_ORDER, type MapStyleKey } from './mapStyles';
+import { MAP_STYLE } from './mapStyles';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 /** Google on Android and iOS dev/prod builds; Apple Maps in Expo Go on iOS. */
@@ -74,8 +74,6 @@ export default function MapTab(): ReactElement {
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [mapKind, setMapKind] = useState<MapKind>('standard');
-  // STYLE PREVIEW (temporary): cycle through the style options.
-  const [mapStyle, setMapStyle] = useState<MapStyleKey>('light');
   const pendingGps = useRef<boolean>(false);
 
   const { places, onRegion: loadPlacesFor } = useMapPlaces(location.label);
@@ -422,14 +420,14 @@ export default function MapTab(): ReactElement {
   const controlsBottom = carouselBottom + (carouselItems.length ? CAROUSEL_HEIGHT : stateCard ? stateCard + 16 : 0) + 8;
 
   return (
-    <View className="flex-1" style={{ backgroundColor: MAP_LAND[mapStyle] }}>
+    <View className="flex-1" style={{ backgroundColor: gs.mapLand }}>
       <MapView
         ref={mapRef}
         style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}
         provider={PROVIDER}
         initialRegion={initialRegion}
         mapType={mapKind === 'satellite' ? 'hybrid' : 'standard'}
-        customMapStyle={mapKind === 'standard' ? MAP_STYLES[mapStyle] : undefined}
+        customMapStyle={mapKind === 'standard' ? MAP_STYLE : undefined}
         showsUserLocation={!!location.coords}
         showsMyLocationButton={false}
         showsCompass={false}
@@ -489,17 +487,6 @@ export default function MapTab(): ReactElement {
           setMenuOpen(false);
         }}
       />
-
-      {/* STYLE PREVIEW (temporary) */}
-      <Pressable
-        onPress={() => setMapStyle((k) => STYLE_ORDER[(STYLE_ORDER.indexOf(k) + 1) % STYLE_ORDER.length])}
-        accessibilityRole="button"
-        accessibilityLabel="Next map style"
-        className="absolute left-4 rounded-full bg-white px-4 py-2"
-        style={{ top: 178, shadowColor: '#14121F', shadowOpacity: 0.14, shadowRadius: 10, shadowOffset: { width: 0, height: 2 } }}
-      >
-        <Text className="text-[13px] font-bold text-ink">Style: {mapStyle} ›</Text>
-      </Pressable>
 
       <MapControls
         bottom={controlsBottom}
