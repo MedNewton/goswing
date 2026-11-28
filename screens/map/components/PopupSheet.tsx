@@ -2,12 +2,13 @@
 // collapsed (about two thirds of the screen, the map stays visible above)
 // and expanded. Tap or drag the grab handle to switch; drag down to close.
 import React, { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Animated, Modal, PanResponder, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Animated, PanResponder, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react-native';
 
 import { gs } from '@/theme/colors';
+import SheetModal from '@/components/gs/SheetModal';
 
 export default function PopupSheet({
   visible,
@@ -34,6 +35,8 @@ export default function PopupSheet({
   const scrollRef = useRef<ScrollView>(null);
 
   useEffect(() => {
+    // On open or new content only: while closing, the sheet slides away as it is.
+    if (!visible) return;
     setExpanded(false);
     height.setValue(collapsedH);
     scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -66,15 +69,7 @@ export default function PopupSheet({
   );
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View className="flex-1 justify-end">
-        <Pressable
-          className="absolute inset-0"
-          style={{ backgroundColor: 'rgba(20,18,31,0.22)' }}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel={t('map.pop.close')}
-        />
+    <SheetModal visible={visible} onClose={onClose} backdropColor="rgba(20,18,31,0.22)" backdropLabel={t('map.pop.close')}>
         <Animated.View
           accessibilityViewIsModal
           accessibilityLabel={accessibilityLabel}
@@ -123,7 +118,6 @@ export default function PopupSheet({
             {children}
           </ScrollView>
         </Animated.View>
-      </View>
-    </Modal>
+    </SheetModal>
   );
 }
