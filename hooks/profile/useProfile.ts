@@ -4,6 +4,12 @@
 // Every component calling useProfile() shares one in-memory copy, so an edit
 // made in Edit profile shows up at once in the Profile tab header (and in the
 // shell, which reads the city).
+//
+// Username, bio and date of birth (spec § K.1) come from the Odoo profile when
+// it returns those keys. Otherwise they live in Clerk (lib/profileClerk.ts):
+// username = Clerk `user.username` (only with EXPO_PUBLIC_CLERK_USERNAME=1),
+// bio / date of birth = Clerk `user.unsafeMetadata`. `sources` says which, and
+// patchProfile() sends each field to the right place.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUser } from '@clerk/clerk-expo';
@@ -11,6 +17,22 @@ import * as meApi from '@/lib/api/me';
 import * as profileApi from '@/lib/api/profile';
 import type { ApiProfileV4, ProfilePatch, ProfileSupport, DeleteAccountResult } from '@/lib/api/profile';
 import type { UserProfile, ID } from '@/types/domain';
+import {
+  CLERK_USERNAME_ENABLED,
+  ProfileSaveError,
+  clerkErrorKind,
+  mergeClerkProfileMeta,
+  readClerkProfileMeta,
+} from '@/lib/profileClerk';
+
+export type ProfileFieldSource = 'odoo' | 'clerk';
+
+/** Where username / bio / date of birth are read from and saved to (null = not offered). */
+export type ProfileSources = Readonly<{
+  username: ProfileFieldSource | null;
+  bio: ProfileFieldSource;
+  dateOfBirth: ProfileFieldSource;
+}>;
 
 /** Phase 4 profile fields, null when absent. */
 export type ProfileExtras = Readonly<{
@@ -25,13 +47,17 @@ type UseProfileReturn = {
   profile: UserProfile | null;
   /** Phase 4 fields (username, bio…) when the server returns them. */
   extras: ProfileExtras;
-  /** Which Phase 4 fields the server supports (present in the response). */
+  /** Which of username / bio / date of birth can be edited (Odoo or Clerk). */
   support: ProfileSupport;
+  sources: ProfileSources;
   isLoading: boolean;
   error: Error | null;
   refetch: () => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
-  /** Raw PATCH /v1/me/profile, including Phase 4 fields. */
+  /**
+   * PATCH /v1/me/profile; username / bio / date of birth go to Clerk when
+   * that is their source. Clerk failures throw ProfileSaveError.
+   */
   patchProfile: (body: ProfilePatch) => Promise<void>;
   /** Replace the shared copy with a server response (e.g. after an avatar upload). */
   applyProfile: (raw: Partial<ApiProfileV4>) => void;
@@ -132,13 +158,59 @@ export function useProfile(): UseProfileReturn {
     void fetchProfile();
   }, [fetchProfile, userId]);
 
+  const raw = store.userId === userId ? store.raw : null;
+  const odooSupport = useMemo(() => profileApi.profileSupport(raw), [raw]);
+  const sources = useMemo<ProfileSources>(
+    () => ({
+      username: odooSupport.username ? 'odoo' : CLERK_USERNAME_ENABLED ? 'clerk' : null,
+      bio: odooSupport.bio ? 'odoo' : 'clerk',
+      dateOfBirth: odooSupport.dateOfBirth ? 'odoo' : 'clerk',
+    }),
+    [odooSupport],
+  );
+
   const patchProfile = useCallback(
     async (body: ProfilePatch) => {
       if (!userId) throw new Error('Not authenticated');
-      const raw = await profileApi.patchProfile(body);
-      setShared({ ...(store.raw ?? {}), ...raw } as ApiProfileV4);
+      const { username, bio, dateOfBirth, ...rest } = body;
+      const odooBody: { -readonly [K in keyof ProfilePatch]: ProfilePatch[K] } = { ...rest };
+      const clerkPatch: { username?: string | null; unsafeMetadata?: Record<string, unknown> } = {};
+      const metaPatch: Partial<Record<'bio' | 'dateOfBirth', string | null>> = {};
+
+      if (username !== undefined) {
+        if (sources.username === 'clerk') clerkPatch.username = username;
+        else if (sources.username === 'odoo') odooBody.username = username;
+      }
+      if (bio !== undefined) {
+        if (sources.bio === 'clerk') metaPatch.bio = bio;
+        else odooBody.bio = bio;
+      }
+      if (dateOfBirth !== undefined) {
+        if (sources.dateOfBirth === 'clerk') metaPatch.dateOfBirth = dateOfBirth;
+        else odooBody.dateOfBirth = dateOfBirth;
+      }
+      if (Object.keys(metaPatch).length) {
+        // unsafeMetadata is replaced as a whole by Clerk: keep the other keys.
+        clerkPatch.unsafeMetadata = mergeClerkProfileMeta(clerkUser?.unsafeMetadata, metaPatch);
+      }
+
+      // Clerk first: a taken username stops the save before anything else changes.
+      if (Object.keys(clerkPatch).length) {
+        if (!clerkUser) throw new ProfileSaveError('failed');
+        try {
+          await clerkUser.update(clerkPatch as Parameters<typeof clerkUser.update>[0]);
+        } catch (e) {
+          throw new ProfileSaveError(clerkErrorKind(e));
+        }
+      }
+      if (Object.keys(odooBody).length) {
+        const next = await profileApi.patchProfile(odooBody);
+        setShared({ ...(store.raw ?? {}), ...next } as ApiProfileV4);
+      } else {
+        emit();
+      }
     },
-    [userId],
+    [userId, sources, clerkUser],
   );
 
   const updateProfile = useCallback(
@@ -186,25 +258,28 @@ export function useProfile(): UseProfileReturn {
     return res;
   }, [userId, applyProfile]);
 
-  const raw = store.userId === userId ? store.raw : null;
   const profile = useMemo(() => (raw ? mapProfile(raw) : null), [raw, mapProfile]);
+  const clerkUsername = clerkUser?.username ?? null;
+  const clerkMeta = readClerkProfileMeta(clerkUser?.unsafeMetadata);
   const extras = useMemo<ProfileExtras>(
     () => ({
-      username: raw?.username ?? null,
-      bio: raw?.bio ?? null,
-      dateOfBirth: raw?.dateOfBirth ?? null,
+      username: sources.username === 'odoo' ? (raw?.username ?? null) : sources.username === 'clerk' ? clerkUsername : null,
+      bio: sources.bio === 'odoo' ? (raw?.bio ?? null) : clerkMeta.bio,
+      dateOfBirth: sources.dateOfBirth === 'odoo' ? (raw?.dateOfBirth ?? null) : clerkMeta.dateOfBirth,
       accountStatus: raw?.accountStatus ?? null,
       scheduledDeletionAt: raw?.scheduledDeletionAt ?? null,
     }),
-    [raw],
+    [raw, sources, clerkUsername, clerkMeta.bio, clerkMeta.dateOfBirth],
   );
-  const support = useMemo(() => profileApi.profileSupport(raw), [raw]);
+  // Bio and date of birth are always editable (Odoo or Clerk); username only with a source.
+  const support = useMemo<ProfileSupport>(() => ({ username: sources.username != null, bio: true, dateOfBirth: true }), [sources]);
 
   return useMemo(
     () => ({
       profile,
       extras,
       support,
+      sources,
       isLoading: isLoading && !raw,
       error,
       refetch: fetchProfile,
@@ -214,6 +289,6 @@ export function useProfile(): UseProfileReturn {
       deactivateAccount,
       deleteAccount,
     }),
-    [profile, extras, support, isLoading, raw, error, fetchProfile, updateProfile, patchProfile, applyProfile, deactivateAccount, deleteAccount],
+    [profile, extras, support, sources, isLoading, raw, error, fetchProfile, updateProfile, patchProfile, applyProfile, deactivateAccount, deleteAccount],
   );
 }
