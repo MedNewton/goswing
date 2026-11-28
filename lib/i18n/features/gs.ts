@@ -45,6 +45,19 @@ const gs = {
     'gs.pay.err.expiry': 'Enter a valid expiry date.',
     'gs.pay.err.cvc': 'Enter the 3 or 4 digits on the back of the card.',
     'gs.pay.err.holder': 'Enter the name on the card.',
+
+    // Google venue details (lib/api/webPlaces.ts, components/places/GoogleParts.tsx)
+    'gs.google.infoFrom': 'Info from Google',
+    'gs.google.reviews': '{{n}} reviews',
+    'gs.google.ratingA11y': 'Google rating {{rating}} out of 5, {{count}} reviews',
+    'gs.google.photoOf': 'Photo of {{name}}',
+    'gs.google.photoBy': 'Photo: {{name}}',
+    'gs.google.today': 'today',
+    'gs.google.showHours': 'Show opening hours for the week',
+    'gs.google.hideHours': 'Hide opening hours for the week',
+    'gs.google.photos': 'Photos',
+    'gs.google.call': 'Call',
+    'gs.google.website': 'Website',
   },
   fr: {
     'gs.tab.map': 'Carte',
@@ -91,6 +104,18 @@ const gs = {
     'gs.pay.err.expiry': 'Saisissez une date d’expiration valide.',
     'gs.pay.err.cvc': 'Saisissez les 3 ou 4 chiffres au dos de la carte.',
     'gs.pay.err.holder': 'Saisissez le nom sur la carte.',
+
+    'gs.google.infoFrom': 'Infos fournies par Google',
+    'gs.google.reviews': '{{n}} avis',
+    'gs.google.ratingA11y': 'Note Google {{rating}} sur 5, {{count}} avis',
+    'gs.google.photoOf': 'Photo de {{name}}',
+    'gs.google.photoBy': 'Photo : {{name}}',
+    'gs.google.today': 'aujourd’hui',
+    'gs.google.showHours': 'Afficher les horaires de la semaine',
+    'gs.google.hideHours': 'Masquer les horaires de la semaine',
+    'gs.google.photos': 'Photos',
+    'gs.google.call': 'Appeler',
+    'gs.google.website': 'Site web',
   },
 } as const;
 

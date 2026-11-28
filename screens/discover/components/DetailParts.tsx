@@ -11,6 +11,8 @@ import { initials } from '../lib/places';
 /** Cover band with back / share / alerts buttons. */
 export function DetailCover({
   uri,
+  headers,
+  caption,
   toneKey,
   height = 170,
   onBack,
@@ -18,6 +20,10 @@ export function DetailCover({
   bell,
 }: Readonly<{
   uri?: string | null;
+  /** Request headers for `uri` (Google photos need the bearer). */
+  headers?: Record<string, string> | null;
+  /** Small credit line in the bottom-right corner (photo attribution). */
+  caption?: string | null;
   toneKey: string;
   height?: number;
   onBack: () => void;
@@ -27,7 +33,14 @@ export function DetailCover({
 }>): ReactElement {
   const { t } = useTranslation();
   return (
-    <Cover uri={uri} toneKey={toneKey} style={{ height }}>
+    <Cover uri={uri} headers={headers} toneKey={toneKey} style={{ height }}>
+      {caption ? (
+        <View className="absolute bottom-2 right-3 rounded-full px-2 py-0.5" style={{ backgroundColor: 'rgba(20,18,31,0.45)', maxWidth: '70%' }}>
+          <Text className="text-[10px] text-white" numberOfLines={1}>
+            {caption}
+          </Text>
+        </View>
+      ) : null}
       <View className="absolute left-4 right-4 top-3 flex-row items-center justify-between">
         <RoundButton icon={<ChevronLeft size={24} color={gs.ink} />} onPress={onBack} accessibilityLabel={t('gs.back')} size={46} />
         <View className="flex-row items-center gap-x-2.5">

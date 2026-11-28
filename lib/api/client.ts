@@ -32,6 +32,22 @@ export function hasGooswingApiTokenGetter(): boolean {
   return tokenGetter != null;
 }
 
+/**
+ * Current Clerk session token from the getter <ApiClerkBridge> installs, or
+ * null (signed out / bridge not mounted / error). Used by callers that need
+ * the bearer outside apiCall(), e.g. the goswing-admin web routes and image
+ * `headers` (lib/api/web.ts).
+ */
+export async function getGooswingApiToken(): Promise<string | null> {
+  const getter = tokenGetter;
+  if (!getter) return null;
+  try {
+    return (await getter()) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export type ApiCallOptions = Readonly<{
   method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH';
   query?: Record<string, string | number | boolean | undefined | null>;

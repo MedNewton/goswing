@@ -5,6 +5,7 @@ import type { Event } from '@/types/domain';
 import type { PlaceSeed } from '@/navigation/routes';
 import type { Venue, VenueOpeningHours } from '@/lib/api/venues';
 import { hhmm } from '@/lib/format';
+import { googleOpenState, type GooglePlaceDetails } from '@/lib/api/webPlaces';
 import { VENUE_TYPES, venueTypeMatches } from './filtering';
 
 export const priceLevelLabel = (lvl: Venue['priceLevel']): string | null => (lvl ? '€'.repeat(lvl) : null);
@@ -38,6 +39,16 @@ export function openStatus(v: Venue, t: TFunction, now: Date = new Date()): { la
     if (mins < 60) return { label: t('discover.place.closingSoon', { time: hhmm(closes) }), tone: 'orange' };
     return { label: t('discover.place.openCloses', { time: hhmm(closes) }), tone: 'green' };
   }
+  return { label: t('discover.place.openNow'), tone: 'green' };
+}
+
+/** Same status line from Google details (used only when the venue has no `openNow`). */
+export function googleStatus(g: GooglePlaceDetails | null, t: TFunction): { label: string; tone: 'green' | 'orange' | 'muted' } | null {
+  const st = googleOpenState(g);
+  if (!st) return null;
+  if (!st.open) return { label: t('discover.place.closed'), tone: 'muted' };
+  if (st.closes && st.closingSoon) return { label: t('discover.place.closingSoon', { time: st.closes }), tone: 'orange' };
+  if (st.closes) return { label: t('discover.place.openCloses', { time: st.closes }), tone: 'green' };
   return { label: t('discover.place.openNow'), tone: 'green' };
 }
 
