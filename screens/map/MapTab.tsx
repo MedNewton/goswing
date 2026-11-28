@@ -445,7 +445,7 @@ export default function MapTab(): ReactElement {
         showsUserLocation={!!location.coords}
         showsMyLocationButton={false}
         showsCompass={false}
-        showsPointsOfInterest={false}
+        showsPointsOfInterests={false}
         toolbarEnabled={false}
         onRegionChangeComplete={onRegionChangeComplete}
         onPress={() => setMenuOpen(false)}
