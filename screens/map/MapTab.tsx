@@ -4,7 +4,7 @@
 // pins with a soft heat layer, place pins, right-side controls, a snapping
 // carousel of events above the tab bar, and pop-ups for events and places.
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Platform, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import MapView, { PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import Constants from 'expo-constants';
 import { useTranslation } from 'react-i18next';
@@ -19,7 +19,8 @@ import { eventDistanceKm, eventPriceLabel, eventWhenLabel, formatDistance, isLiv
 
 import { CITIES, eventCategories, matchesCategory, placeKindKey, placeSeed, samePlace, type MapCategory, type MapPlace } from './model';
 import { useMapPlaces } from './usePlaces';
-import { EventPin, PlacePin } from './components/MapPins';
+import { EventPin, GroupPin, PlacePin } from './components/MapPins';
+import { groupPlaces, hasRoomForLabel, zoomRegionFor, type PlaceGroup } from './groupPlaces';
 import HeatLayer, { type HeatSpot } from './components/HeatLayer';
 import { LocationMenu, MapHeader } from './components/MapHeader';
 import MapControls, { type MapKind } from './components/MapControls';
@@ -59,6 +60,7 @@ export default function MapTab(): ReactElement {
   const { events, loading, error, reload, isSaved, toggleSaved, location } = useEvents();
   const nav = useAppNav();
   const tabBarSpace = useTabBarSpace();
+  const { height: winH } = useWindowDimensions();
 
   const mapRef = useRef<MapView | null>(null);
   const carouselRef = useRef<EventCarouselHandle | null>(null);
@@ -203,6 +205,15 @@ export default function MapTab(): ReactElement {
       .map((x) => x.p);
   }, [places, category, eventVenues, delta, viewCenter]);
 
+  // Nearby pins merge into a counted bubble; the selected place keeps its own pin.
+  const selectedPlaceId = popup?.kind === 'place' ? popup.id : null;
+  const placeGroups = useMemo(
+    () => groupPlaces(visiblePlaces, delta, winH, selectedPlaceId),
+    [visiblePlaces, delta, winH, selectedPlaceId],
+  );
+  const groupsRef = useRef<ReadonlyArray<PlaceGroup>>(placeGroups);
+  groupsRef.current = placeGroups;
+
   // ── Actions ──────────────────────────────────────────────────────────────
   const onEventPin = useCallback((id: string) => {
     setMenuOpen(false);
@@ -214,6 +225,12 @@ export default function MapTab(): ReactElement {
   const onPlacePin = useCallback((id: string) => {
     setMenuOpen(false);
     setPopup({ kind: 'place', id });
+  }, []);
+
+  const onGroupPin = useCallback((key: string) => {
+    setMenuOpen(false);
+    const g = groupsRef.current.find((x) => x.key === key);
+    if (g) mapRef.current?.animateToRegion(zoomRegionFor(g, regionRef.current.latitudeDelta), 450);
   }, []);
 
   const onCarouselFocus = useCallback(
@@ -438,8 +455,24 @@ export default function MapTab(): ReactElement {
       >
         <HeatLayer spots={heatSpots} nativeHeatmap={NATIVE_HEATMAP} />
 
-        {visiblePlaces.map((p, index) => {
+        {placeGroups.map((g, index) => {
+          if (g.places.length > 1) {
+            return (
+              <GroupPin
+                key={g.key}
+                id={g.key}
+                latitude={g.latitude}
+                longitude={g.longitude}
+                count={g.places.length}
+                registered={g.places.some((p) => p.source === 'goswing')}
+                accessibilityLabel={t('map.group', { count: g.places.length })}
+                onPress={onGroupPin}
+              />
+            );
+          }
+          const p = g.places[0];
           const registered = p.source === 'goswing';
+          const selected = selectedPlaceId === p.id;
           return (
             <PlacePin
               key={p.id}
@@ -449,8 +482,11 @@ export default function MapTab(): ReactElement {
               name={p.name}
               kind={p.kind}
               registered={registered}
-              selected={popup?.kind === 'place' && popup.id === p.id}
-              showLabel={delta <= LABEL_DELTA && (index < MAX_LABELS || p.source === 'goswing' || (popup?.kind === 'place' && popup.id === p.id))}
+              selected={selected}
+              showLabel={
+                selected ||
+                (delta <= LABEL_DELTA && (registered || index < MAX_LABELS) && hasRoomForLabel(g, placeGroups, delta, winH))
+              }
               accessibilityLabel={t(registered ? 'map.openPlace' : 'map.openPlaceNotOn', { name: p.name })}
               onPress={onPlacePin}
             />
