@@ -160,9 +160,17 @@ export default function ProfileTab(): ReactElement {
             <View className="flex-row items-center">
               <Avatar uri={profile?.avatarUri} name={profile?.name} size={72} />
               <View className="flex-1 ml-4 pr-2">
-                <Text className="text-[20px] font-extrabold text-ink" numberOfLines={1}>
-                  {profile?.name || t('profile.userNameFallback')}
-                </Text>
+                {profile?.name ? (
+                  <Text className="text-[20px] font-extrabold text-ink" numberOfLines={1}>
+                    {profile.name}
+                  </Text>
+                ) : (
+                  <Pressable onPress={() => open('editProfile')} accessibilityRole="button" hitSlop={6}>
+                    <Text className="text-[20px] font-extrabold" style={{ color: gs.violet }} numberOfLines={1}>
+                      {t('profile.home.addYourName')}
+                    </Text>
+                  </Pressable>
+                )}
                 {extras.username ? (
                   <Text className="text-[14px] font-bold" style={{ color: gs.violet }} numberOfLines={1}>
                     @{extras.username}

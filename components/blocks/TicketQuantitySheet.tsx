@@ -48,7 +48,7 @@ export function effectivePriceCents(tt: Pick<TicketType, 'priceCents' | 'salePri
 }
 
 function seatsLeft(tt: TicketType): number | null {
-  const n = typeof tt.seatsAvailable === 'number' ? tt.seatsAvailable : typeof tt.inventory === 'number' ? tt.inventory : null;
+  const n = typeof tt.seatsAvailable === 'number' ? tt.seatsAvailable : typeof tt.inventory === 'number' && tt.inventory > 0 ? tt.inventory : null; // 0 / null capacity = no limit
   return n == null || !Number.isFinite(n) ? null : Math.max(0, Math.trunc(n));
 }
 

@@ -1,13 +1,7 @@
 // pages/PhoneCollectPage.tsx
 import React, { useState, type ReactElement } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  KeyboardAvoidingView,
-  Platform,
-} from 'react-native';
+import { View, Text, Pressable, KeyboardAvoidingView, Platform } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUser } from '@clerk/clerk-expo';
 import { useTranslation } from 'react-i18next';

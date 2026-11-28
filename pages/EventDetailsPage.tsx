@@ -50,7 +50,7 @@ import { useAppNav } from '@/navigation/AppNav';
 import { useEvents } from '@/providers/EventsProvider';
 import { Cover, GsButton, RoundButton, StatusChip, softShadow, floatShadow } from '@/components/gs';
 import { gs } from '@/theme/colors';
-import { compactCount, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isPast } from '@/lib/format';
+import { compactCount, dateRangeLabel, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isPast, timeRangeLabel } from '@/lib/format';
 
 import ReviewModal from '@/components/event/ReviewModal';
 import SuggestSongsModal from '@/components/event/SuggestSongsModal';
@@ -298,8 +298,8 @@ export default function EventDetailsPage({
   const dist = formatDistance(eventDistanceKm(ev, location.origin));
   const rules = policyStrings(ev.policies);
 
-  const dateLabel = start ? start.toLocaleDateString(i18n.language, { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '') : '';
-  const timeLabel = start ? (end ? `${hhmm(start)} → ${hhmm(end)}` : hhmm(start)) : '';
+  const dateLabel = start ? dateRangeLabel(start, end, i18n.language) : '';
+  const timeLabel = start ? timeRangeLabel(start, end, i18n.language) : '';
   const doorsNote = [
     extras.doorsOpenAt ? t('discover.event.doorsOpen', { time: hhmm(new Date(extras.doorsOpenAt)) }) : null,
     extras.lastEntryAt ? t('discover.event.lastEntry', { time: hhmm(new Date(extras.lastEntryAt)) }) : null,

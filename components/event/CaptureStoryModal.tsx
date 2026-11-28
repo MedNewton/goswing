@@ -1,14 +1,6 @@
 import React, { useMemo, useState, type ReactElement } from 'react';
-import {
-  Modal,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-  type ViewProps,
-  type ColorValue,
-  Image,
-} from 'react-native';
+import { Modal, Pressable, Text, View, type ViewProps, type ColorValue, Image } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { Feather } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 

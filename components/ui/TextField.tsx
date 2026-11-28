@@ -1,12 +1,6 @@
 import React, { type ReactElement, useMemo } from 'react';
-import {
-  TextInput,
-  View,
-  Text,
-  type TextInputProps,
-  type ViewProps,
-  type AccessibilityRole,
-} from 'react-native';
+import { View, Text, type TextInputProps, type ViewProps, type AccessibilityRole } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 
 type TextFieldVariant = 'outline' | 'filled';
 type TextFieldSize = 'sm' | 'md' | 'lg';

@@ -1,18 +1,7 @@
 // screens/profile/components/ui.tsx — building blocks shared by the Profile screens.
 import React, { type ReactElement, type ReactNode } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  Pressable,
-  ScrollView,
-  Switch,
-  Text,
-  TextInput,
-  View,
-  type StyleProp,
-  type TextInputProps,
-  type ViewStyle,
-} from 'react-native';
+import { ActivityIndicator, Image, Pressable, ScrollView, Switch, Text, View, type StyleProp, type TextInputProps, type ViewStyle } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { ChevronLeft, ChevronRight, Star, type LucideIcon } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';

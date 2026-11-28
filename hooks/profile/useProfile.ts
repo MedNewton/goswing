@@ -25,6 +25,20 @@ import {
   readClerkProfileMeta,
 } from '@/lib/profileClerk';
 
+
+/**
+ * The API falls back to the Clerk user id ("user_3Mk23Ruc…") as displayName
+ * when the user never set a name. Treat that as no name, so screens show their
+ * fallback instead of the id.
+ */
+function readableName(displayName: string | null | undefined, userId: string | null | undefined): string | null {
+  const v = (displayName ?? '').trim();
+  if (!v) return null;
+  if (userId && v === userId) return null;
+  if (/^user_[A-Za-z0-9]{10,}$/.test(v)) return null;
+  return v;
+}
+
 export type ProfileFieldSource = 'odoo' | 'clerk';
 
 /** Where username / bio / date of birth are read from and saved to (null = not offered). */
@@ -95,7 +109,7 @@ export function useProfile(): UseProfileReturn {
   const mapProfile = useCallback(
     (raw: ApiProfileV4): UserProfile => ({
       id: (raw.id || clerkUser?.id || '') as ID,
-      name: raw.displayName ?? clerkUser?.fullName ?? '',
+      name: readableName(raw.displayName, raw.id) ?? clerkUser?.fullName ?? '',
       // Clerk's imageUrl is a generated placeholder unless the user uploaded one.
       avatarUri: raw.avatarUrl ?? (clerkUser?.hasImage ? clerkUser.imageUrl : null) ?? null,
       email: raw.email ?? clerkUser?.primaryEmailAddress?.emailAddress ?? null,

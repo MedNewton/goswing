@@ -155,9 +155,20 @@ export function eventMatchesTypeChip(ev: Event, chip: TypeChip): boolean {
   return tags.some((tag) => words.some((w) => tag.includes(w)));
 }
 
-/** First party type / category to show on cards ("Clubbing"). */
+/** A URL-style slug ("march-de-no-l") is not a label to show people. */
+const looksLikeSlug = (v: string): boolean => /^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(v);
+
+/**
+ * First party type / category to show on cards ("Clubbing", "Marché de Noël").
+ * `categories` can hold slugs, so the readable `category` comes before them.
+ */
 export function eventTypeLabel(ev: Event): string | null {
-  return ev.partyTypes?.[0] ?? ev.categories?.[0] ?? ev.category ?? null;
+  const candidates = [...(ev.partyTypes ?? []), ev.category, ...(ev.categories ?? [])];
+  for (const c of candidates) {
+    const v = typeof c === 'string' ? c.trim() : '';
+    if (v && !looksLikeSlug(v)) return v;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------

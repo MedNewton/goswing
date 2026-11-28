@@ -2,7 +2,8 @@
 // Only opened when the review-eligibility route (Phase 4 route 154) lists a
 // visit the user has not reviewed yet.
 import React, { useEffect, useState, type ReactElement } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import TextInput from '@/components/ui/AppTextInput';
 import { useTranslation } from 'react-i18next';
 import { Star } from 'lucide-react-native';
 import { GsButton, GsSheet } from '@/components/gs';

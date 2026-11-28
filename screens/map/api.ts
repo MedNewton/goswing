@@ -4,6 +4,7 @@
 // are called through `optional()`: a 404/501 means "not shipped yet" and the
 // UI simply hides what depends on them.
 import { ApiError, getBoundApiCall } from '@/lib/api/client';
+import { seatsLeft } from '@/lib/tickets';
 import * as eventsApi from '@/lib/api/events';
 import type { ApiTicketType } from '@/lib/api/types';
 import { getOrganizerById, getOrganizerReviews } from '@/lib/supabase/organizers';
@@ -132,7 +133,9 @@ export type TicketOffer = ApiTicketType &
 
 export async function fetchTicketOffers(eventId: string): Promise<ReadonlyArray<TicketOffer>> {
   const raw = (await eventsApi.getTicketTypes(eventId)) as ReadonlyArray<TicketOffer>;
-  return [...raw].sort((a, b) => effectiveCents(a) - effectiveCents(b));
+  // No seat limit → seatsAvailable is meaningless (the API sends 0); see lib/tickets.
+  const offers = raw.map((o) => ({ ...o, seatsAvailable: seatsLeft(o.seatsMax, o.seatsAvailable) }));
+  return offers.sort((a, b) => effectiveCents(a) - effectiveCents(b));
 }
 
 export function effectiveCents(o: TicketOffer): number {
