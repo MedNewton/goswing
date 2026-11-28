@@ -28,6 +28,7 @@ import PopupSheet from './components/PopupSheet';
 import EventPopup from './components/EventPopup';
 import VenueSection, { type VenueInfo } from './components/VenueSection';
 import MapSearch, { type SearchResult } from './components/MapSearch';
+import { MAP_STYLE } from './mapStyles';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 /** Google on Android and iOS dev/prod builds; Apple Maps in Expo Go on iOS. */
@@ -48,21 +49,6 @@ const LABEL_DELTA = 0.06;
 const MAX_PLACE_PINS = 40;
 /** Only the nearest few places carry a name label (the rest are icons). */
 const MAX_LABELS = 12;
-
-/** Light Google style close to the prototype; hides Google's own business POIs. */
-const MAP_STYLE = [
-  { elementType: 'geometry', stylers: [{ color: '#EEF0EB' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#8A8799' }] },
-  { elementType: 'labels.text.stroke', stylers: [{ color: '#FFFFFF' }] },
-  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.park', elementType: 'geometry', stylers: [{ color: '#DCE8D3' }] },
-  { featureType: 'road', elementType: 'geometry', stylers: [{ color: '#FFFFFF' }] },
-  { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
-  { featureType: 'transit', stylers: [{ visibility: 'off' }] },
-  { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#BCDCF0' }] },
-  { featureType: 'water', elementType: 'labels.text.fill', stylers: [{ color: '#6E8FA6' }] },
-];
 
 type Popup = Readonly<{ kind: 'event'; id: string }> | Readonly<{ kind: 'place'; id: string }>;
 
