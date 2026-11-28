@@ -15,6 +15,12 @@ import { fetchNearbyPlaces, type NearbyPlace } from '@/components/map/nearbyPlac
 import { fetchGoogleNearby, googleLang, type GoogleNearbyPlace } from '@/lib/api/webPlaces';
 import { fetchMapVenues } from './api';
 import { categoriesOfText, samePlace, type MapPlace } from './model';
+import { distanceKm } from '@/lib/format';
+
+/** Nearby places kept in memory: within this distance of the last load… */
+const KEEP_KM = 8;
+/** …and at most this many. */
+const MAX_KEPT = 300;
 
 function osmToPlace(p: NearbyPlace): MapPlace {
   return {
@@ -77,7 +83,14 @@ export function useMapPlaces(cityLabel: string): Readonly<{
             setOsm((prev) => {
               const next = new Map(prev);
               for (const p of list) if (!next.has(p.id)) next.set(p.id, p);
-              return next;
+              // Forget places far from where the user is looking, so memory
+              // stays bounded however much they pan.
+              const keep = [...next.values()]
+                .map((p) => ({ p, km: distanceKm({ latitude: r.latitude, longitude: r.longitude }, { latitude: p.lat, longitude: p.lng }) }))
+                .filter((x) => x.km <= KEEP_KM)
+                .sort((a, b) => a.km - b.km)
+                .slice(0, MAX_KEPT);
+              return new Map(keep.map((x) => [x.p.id, x.p]));
             });
           })
           .catch(() => undefined);
