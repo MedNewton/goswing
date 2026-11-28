@@ -6,7 +6,7 @@
 // so switching back keeps its state (scroll position, filters, search).
 import '../style/globals.css';
 import React, { useCallback, useState, type ReactElement } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -105,22 +105,35 @@ function Shell({ userId }: Readonly<{ userId: string }>): ReactElement {
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-surface">
-      {/* Tab roots stay mounted (once visited) so their state survives tab switches. */}
-      <View className="flex-1" style={top ? { display: 'none' } : undefined}>
-        {TAB_ROOTS.map(({ key, Root }) =>
-          visited.has(key) ? (
-            <View key={key} className="flex-1" style={nav.tab === key ? undefined : { display: 'none' }}>
+      {/*
+        Tab roots stay mounted (once visited) so their state survives tab
+        switches, and pushed screens are laid over them. Hidden screens are
+        stacked out of sight rather than set to display: none, which detaches
+        their native views: the Google map came back frozen and reset.
+      */}
+      <View className="flex-1">
+        {TAB_ROOTS.map(({ key, Root }) => {
+          if (!visited.has(key)) return null;
+          const shown = !top && nav.tab === key;
+          return (
+            <View
+              key={key}
+              style={[StyleSheet.absoluteFill, shown ? styles.shown : styles.hidden]}
+              pointerEvents={shown ? 'auto' : 'none'}
+              accessibilityElementsHidden={!shown}
+              importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+            >
               <Root />
             </View>
-          ) : null,
-        )}
-      </View>
+          );
+        })}
 
-      {top ? (
-        <View className="flex-1 bg-surface">
-          <PushedScreen route={top} depth={nav.stack.length} userId={userId} isSaved={isSaved} onToggleFavorite={onToggleFavorite} />
-        </View>
-      ) : null}
+        {top ? (
+          <View style={[StyleSheet.absoluteFill, styles.shown]} className="bg-surface">
+            <PushedScreen route={top} depth={nav.stack.length} userId={userId} isSaved={isSaved} onToggleFavorite={onToggleFavorite} />
+          </View>
+        ) : null}
+      </View>
 
       {top ? null : (
         <BottomTabBar activeKey={nav.tab} onChange={(k) => nav.switchTab(k)} badges={{ bookings: bookingsBadge }} />
@@ -208,3 +221,9 @@ function PushedScreen({
       return null;
   }
 }
+
+const styles = StyleSheet.create({
+  shown: { zIndex: 1, opacity: 1 },
+  // Kept laid out at full size (see the note in the shell), just invisible.
+  hidden: { zIndex: 0, opacity: 0 },
+});

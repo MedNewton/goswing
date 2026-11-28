@@ -28,6 +28,8 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'map.openEvent': 'Open {{name}}, {{price}}',
     'map.openEventNoPrice': 'Open {{name}}',
     'map.openPlace': 'Open {{name}}',
+    'map.group_one': '{{count}} place here. Zoom in',
+    'map.group_other': '{{count}} places here. Zoom in',
     'map.openPlaceNotOn': 'Open {{name}}, not on GoSwing',
     'map.liveBadge': 'Live now',
 
@@ -150,6 +152,8 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'map.openEvent': 'Ouvrir {{name}}, {{price}}',
     'map.openEventNoPrice': 'Ouvrir {{name}}',
     'map.openPlace': 'Ouvrir {{name}}',
+    'map.group_one': '{{count}} lieu ici. Zoomer',
+    'map.group_other': '{{count}} lieux ici. Zoomer',
     'map.openPlaceNotOn': 'Ouvrir {{name}}, pas encore sur GoSwing',
     'map.liveBadge': 'En ce moment',
 

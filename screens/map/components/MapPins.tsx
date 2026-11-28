@@ -241,3 +241,66 @@ export const PlacePin = memo(function PlacePin({
     </Marker>
   );
 });
+
+export type GroupPinProps = Readonly<{
+  id: string;
+  latitude: number;
+  longitude: number;
+  count: number;
+  /** Some of the grouped places are on GoSwing. */
+  registered: boolean;
+  accessibilityLabel: string;
+  onPress: (id: string) => void;
+}>;
+
+/** Several nearby places in one bubble with their count; tap to zoom in. */
+export const GroupPin = memo(function GroupPin({
+  id,
+  latitude,
+  longitude,
+  count,
+  registered,
+  accessibilityLabel,
+  onPress,
+}: GroupPinProps): ReactElement {
+  const [tracking] = useTracking([count, registered], false);
+  const size = count >= 10 ? 46 : 42;
+  return (
+    <Marker
+      identifier={`group-${id}`}
+      coordinate={{ latitude, longitude }}
+      // Same anchor as place pins (left edge, middle), so a bubble sits where its pins were.
+      anchor={{ x: 0, y: 0.5 }}
+      onPress={() => onPress(id)}
+      tracksViewChanges={tracking}
+      zIndex={8}
+      accessibilityLabel={accessibilityLabel}
+    >
+      {/* Padding leaves room for the shadow (none on the left, where the anchor is). */}
+      <View style={{ paddingVertical: 5, paddingRight: 5 }} accessibilityLabel={accessibilityLabel}>
+        <View
+          style={{
+            minWidth: size,
+            height: size,
+            borderRadius: size / 2,
+            paddingHorizontal: 8,
+            backgroundColor: registered ? gs.violet : gs.ink,
+            borderWidth: 3,
+            borderColor: gs.white,
+            alignItems: 'center',
+            justifyContent: 'center',
+            shadowColor: '#14121F',
+            shadowOpacity: 0.25,
+            shadowRadius: 5,
+            shadowOffset: { width: 0, height: 2 },
+            elevation: 5,
+          }}
+        >
+          <Text style={{ fontSize: count >= 100 ? 13 : 15, fontWeight: '800', color: gs.white }} numberOfLines={1}>
+            {count > 99 ? '99+' : count}
+          </Text>
+        </View>
+      </View>
+    </Marker>
+  );
+});
