@@ -2,11 +2,14 @@
 // (whole content of a place pop-up, last section of an event pop-up).
 //
 // Ratings, open-now from the venue, follow and photos need Phase 4 routes
-// 129/132–134 (and our Google Places proxy); they render only when present.
+// 129/132–134; they render only when present. Whatever GoSwing does not send
+// (hours, phone, website, price level, photos, Google rating) is filled from
+// Google through the web app (lib/api/webPlaces.ts) when it is configured,
+// for GoSwing venues and OSM places alike, with an "Info from Google" line.
 import React, { useEffect, useState, type ReactElement } from 'react';
-import { Image, Pressable, ScrollView, Text, View, type ImageStyle } from 'react-native';
+import { Image, Linking, Pressable, ScrollView, Text, View, type ImageStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { ChevronRight, Clock, MapPin, Share as ShareIcon } from 'lucide-react-native';
+import { ChevronRight, Clock, Globe, MapPin, Phone, Share as ShareIcon } from 'lucide-react-native';
 
 import { gs } from '@/theme/colors';
 import Cover from '@/components/gs/Cover';
@@ -16,6 +19,8 @@ import { fetchVenueDetails, fetchVenueMedia, setVenueFollow, type VenueDetails, 
 import { openStateOf } from '../openingHours';
 import { placeKindKey } from '../model';
 import { openDirections, sharePlace } from '../actions';
+import { googleOpenState, googlePriceLabel, prettyWebsite, useGooglePlace } from '@/lib/api/webPlaces';
+import { GoogleAttribution, GooglePhotoStrip, GoogleRatingChip, GoogleWeekHours } from '@/components/places/GoogleParts';
 
 export type VenueInfo = Readonly<{
   name: string;
@@ -79,12 +84,22 @@ export default function VenueSection({
     };
   }, [venue.registered, venue.venueId]);
 
+  // Google details fill the gaps; GoSwing fields always win.
+  const { place: g, photoHeaders } = useGooglePlace({ name: venue.name, lat: venue.lat, lng: venue.lng });
+  let fromGoogle = false;
+  const fromG = <T,>(v: T): T => {
+    if (v != null && v !== false) fromGoogle = true;
+    return v;
+  };
+
   const kindKey = placeKindKey(venue.kind);
   const kindLabel = kindKey ? t(kindKey) : venue.kind.charAt(0).toUpperCase() + venue.kind.slice(1);
-  const price = details?.priceLevel ? PRICE[details.priceLevel] : null;
+  const price = details?.priceLevel ? PRICE[details.priceLevel] : fromG(googlePriceLabel(g?.priceLevel));
   const dist = formatDistance(venue.distanceKm);
+  const address = venue.address ?? fromG(g?.address ?? null);
+  const gOpen = googleOpenState(g);
 
-  // Open state: venue route (Phase 4) first, else the OSM opening_hours text.
+  // Open state: venue route (Phase 4) first, then Google, else the OSM opening_hours text.
   let openLine: ReactElement | null = null;
   if (details && typeof details.openNow === 'boolean') {
     const closes = details.closesAt ? new Date(details.closesAt) : null;
@@ -95,6 +110,17 @@ export default function VenueSection({
           {details.openNow ? (soon ? t('map.pop.closingSoon') : t('map.pop.openNow')) : t('map.pop.closed')}
         </Text>
         {details.openNow && closes ? ` · ${t('map.pop.closes', { time: hhmm(closes) })}` : ''}
+      </Text>
+    );
+  } else if (gOpen) {
+    fromG(true);
+    const color = gOpen.open ? (gOpen.closingSoon ? gs.orange : gs.green) : gs.orange;
+    openLine = (
+      <Text className="text-[14px] text-muted">
+        <Text className="font-bold" style={{ color }}>
+          {gOpen.open ? (gOpen.closingSoon ? t('map.pop.closingSoon') : t('map.pop.openNow')) : t('map.pop.closed')}
+        </Text>
+        {gOpen.open && gOpen.closes ? ` · ${t('map.pop.closes', { time: gOpen.closes })}` : ''}
       </Text>
     );
   } else if (venue.openingHours) {
@@ -111,17 +137,23 @@ export default function VenueSection({
       );
     }
   }
-  const rawHours = venue.openingHours && openStateOf(venue.openingHours).state === 'unknown' ? venue.openingHours : null;
+  const weekHours = fromG(g?.weekdayHours.length ? g.weekdayHours : null);
+  const rawHours = !weekHours && venue.openingHours && openStateOf(venue.openingHours).state === 'unknown' ? venue.openingHours : null;
+  const phone = fromG(g?.phone ?? null);
+  const site = fromG(g?.website ?? null);
 
-  const ratings: ReactElement[] = [];
-  if (venue.registered && details?.rating && details.rating.count > 0) {
-    ratings.push(
-      <RatingCard key="gs" label={t('map.pop.goswingReviews')} value={details.rating.average} count={details.rating.count} primary />,
-    );
-  }
-  if (details?.googleRating && details.googleRating.count > 0) {
-    ratings.push(<RatingCard key="g" label={t('map.pop.googleReviews')} value={details.googleRating.average} count={details.googleRating.count} />);
-  }
+  // Ratings: GoSwing + Google only; Google's is always labelled as Google's.
+  const goswingRating =
+    venue.registered && details?.rating && details.rating.count > 0 ? (
+      <RatingCard label={t('map.pop.goswingReviews')} value={details.rating.average} count={details.rating.count} primary />
+    ) : null;
+  const googleRating =
+    details?.googleRating && details.googleRating.count > 0
+      ? { value: details.googleRating.average, count: details.googleRating.count }
+      : g?.rating != null
+        ? fromG({ value: g.rating, count: g.ratingCount })
+        : null;
+  const googlePhotos = !media.length && g && g.photos.length > 0 && photoHeaders ? fromG(g) : null;
 
   const cover = details?.coverImageUrl ?? venue.coverImageUrl ?? null;
 
@@ -164,7 +196,7 @@ export default function VenueSection({
           {!venue.registered ? (
             <View className="self-start rounded-full px-2.5 py-1" style={{ backgroundColor: gs.surface2 }}>
               <Text className="text-[12px] font-bold" style={{ color: gs.subtle }}>
-                {venue.source === 'google' ? t('map.pop.notOnGoSwingGoogle') : t('map.pop.notOnGoSwing')}
+                {venue.source === 'google' || fromGoogle ? t('map.pop.notOnGoSwingGoogle') : t('map.pop.notOnGoSwing')}
               </Text>
             </View>
           ) : null}
@@ -186,12 +218,12 @@ export default function VenueSection({
         ) : null}
       </View>
 
-      {venue.address || dist ? (
+      {address || dist ? (
         <View className="flex-row items-start" style={{ gap: 10 }}>
           <MapPin size={18} color={gs.violet} style={{ marginTop: 1 }} />
           <Text className="flex-1 text-[14px]" style={{ color: '#2B2838' }}>
-            {venue.address ?? ''}
-            {venue.address && dist ? ' · ' : ''}
+            {address ?? ''}
+            {address && dist ? ' · ' : ''}
             {dist ? <Text className="font-bold">{dist}</Text> : null}
           </Text>
         </View>
@@ -206,7 +238,45 @@ export default function VenueSection({
         </View>
       ) : null}
 
-      {ratings.length ? <View className="flex-row" style={{ gap: 8 }}>{ratings}</View> : null}
+      {weekHours ? <GoogleWeekHours lines={weekHours} collapsible /> : null}
+
+      {phone ? (
+        <Pressable
+          onPress={() => void Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => undefined)}
+          accessibilityRole="link"
+          accessibilityLabel={`${t('gs.google.call')}: ${phone}`}
+          className="flex-row items-center"
+          style={{ gap: 10, minHeight: 28 }}
+        >
+          <Phone size={18} color={gs.violet} />
+          <Text className="flex-1 text-[14px] font-semibold" style={{ color: '#2B2838' }}>
+            {phone}
+          </Text>
+          <Text className="text-[14px] font-bold text-violet">{t('gs.google.call')}</Text>
+        </Pressable>
+      ) : null}
+      {site ? (
+        <Pressable
+          onPress={() => void Linking.openURL(/^https?:\/\//i.test(site) ? site : `https://${site}`).catch(() => undefined)}
+          accessibilityRole="link"
+          accessibilityLabel={`${t('gs.google.website')}: ${prettyWebsite(site)}`}
+          className="flex-row items-center"
+          style={{ gap: 10, minHeight: 28 }}
+        >
+          <Globe size={18} color={gs.violet} />
+          <Text className="flex-1 text-[14px] font-semibold" style={{ color: '#2B2838' }} numberOfLines={1}>
+            {prettyWebsite(site)}
+          </Text>
+          <Text className="text-[14px] font-bold text-violet">{t('gs.google.website')}</Text>
+        </Pressable>
+      ) : null}
+
+      {goswingRating || googleRating ? (
+        <View style={{ gap: 8 }}>
+          {goswingRating ? <View className="flex-row">{goswingRating}</View> : null}
+          {googleRating ? <GoogleRatingChip rating={googleRating.value} count={googleRating.count} /> : null}
+        </View>
+      ) : null}
 
       <View className="flex-row" style={{ gap: 8 }}>
         <Pressable
@@ -242,7 +312,14 @@ export default function VenueSection({
             ))}
           </ScrollView>
         </View>
+      ) : googlePhotos ? (
+        <View style={{ gap: 10 }}>
+          <Text className="text-[17px] font-extrabold text-ink">{t('map.pop.photos')}</Text>
+          <GooglePhotoStrip place={googlePhotos} headers={photoHeaders} />
+        </View>
       ) : null}
+
+      {fromGoogle ? <GoogleAttribution className="-mt-2" /> : null}
 
       <Pressable
         onPress={onSeePlace}

@@ -1,8 +1,13 @@
 // pages/Editprofilepage.tsx — Edit profile: photo, public profile (name,
 // username, city, bio) and private information (email, phone, date of birth).
 //
-// Username, bio and date of birth are Phase 4 fields (spec § K.1): their inputs
-// only show when GET /v1/me/profile returns them. The photo is uploaded through
+// Username, bio and date of birth (spec § K.1) are saved to the Odoo profile
+// when GET /v1/me/profile returns them, else to Clerk (see useProfile /
+// lib/profileClerk.ts): bio and date of birth always show (Clerk
+// unsafeMetadata fallback); the username shows when Odoo returns it or with
+// EXPO_PUBLIC_CLERK_USERNAME=1 (Clerk username, live check through the web
+// app's username route, format-only check when that route is unavailable).
+// The photo is uploaded through
 // route 169 (POST /v1/me/avatar) — a phone-local file URI is never sent as
 // avatarUrl. While that route is missing the screen says "coming soon".
 import React, { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
@@ -16,19 +21,18 @@ import { GsSheet } from '@/components/gs';
 import { useProfile } from '@/hooks/profile';
 import { ApiError } from '@/lib/api/client';
 import { checkUsername, deleteAvatar, uploadAvatar, type ProfilePatch, type UsernameAvailability } from '@/lib/api/profile';
+import { checkUsernameWeb, hasGoswingWeb } from '@/lib/api/web';
+import { ProfileSaveError, USERNAME_MAX, isValidUsernameFormat } from '@/lib/profileClerk';
 import { Avatar, Card, ConfirmSheet, Field, Input, Loading, PageScaffold, Row, SectionTitle, Divider } from '@/screens/profile/components/ui';
 
 type EditProfilePageProps = Readonly<{ onBack: () => void }>;
 
-const USERNAME_RE = /^[a-z0-9._]{3,24}$/;
 const BIO_MAX = 150;
 
 /** Remembered for the session once the avatar route answered "not deployed". */
 let avatarUploadUnavailable = false;
 
-function validUsername(u: string): boolean {
-  return USERNAME_RE.test(u) && !u.startsWith('.') && !u.endsWith('.');
-}
+const validUsername = isValidUsernameFormat;
 
 /** "1996-04-12" ⇄ "12/04/1996". */
 function isoToDmy(iso: string | null): string {
@@ -59,7 +63,7 @@ type UsernameState = Readonly<
 
 export default function EditProfilePage({ onBack }: EditProfilePageProps): ReactElement {
   const { t } = useTranslation();
-  const { profile, extras, support, isLoading, patchProfile, applyProfile } = useProfile();
+  const { profile, extras, support, sources, isLoading, patchProfile, applyProfile } = useProfile();
 
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -90,10 +94,11 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
     setInitialized(true);
   }, [profile, extras, initialized]);
 
-  // ── Live username check (route 168), debounced ──
+  // ── Live username check, debounced: Odoo route 168, or the web app's
+  // username route on the Clerk path. Unavailable → format check only. ──
   const checkSeq = useRef(0);
   useEffect(() => {
-    if (!support.username) return;
+    if (!sources.username) return;
     const u = username.trim().toLowerCase();
     if (!u || u === (extras.username ?? '')) {
       setUsernameState({ kind: 'idle' });
@@ -104,9 +109,14 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
       return;
     }
     const seq = ++checkSeq.current;
+    if (sources.username === 'clerk' && !hasGoswingWeb()) {
+      setUsernameState({ kind: 'unknown' }); // no web app configured: format check only
+      return;
+    }
     setUsernameState({ kind: 'checking' });
     const timer = setTimeout(() => {
-      checkUsername(u)
+      const check = sources.username === 'clerk' ? checkUsernameWeb(u) : checkUsername(u);
+      check
         .then((res) => {
           if (seq !== checkSeq.current) return;
           setUsernameState(res ? { kind: 'result', value: res } : { kind: 'unknown' });
@@ -116,7 +126,7 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
         });
     }, 400);
     return () => clearTimeout(timer);
-  }, [username, support.username, extras.username]);
+  }, [username, sources.username, extras.username]);
 
   // ── What changed ──
   const body = useMemo<ProfilePatch>(() => {
@@ -149,8 +159,13 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
       await patchProfile(body);
       onBack();
     } catch (e: unknown) {
-      if (e instanceof ApiError && e.code === 'username_taken') {
+      if ((e instanceof ApiError && e.code === 'username_taken') || (e instanceof ProfileSaveError && e.kind === 'username_taken')) {
         setUsernameState({ kind: 'result', value: { username, available: false, reason: 'taken' } });
+      } else if (e instanceof ProfileSaveError && e.kind === 'username_invalid') {
+        setUsernameState({ kind: 'invalid' });
+      } else if (e instanceof ProfileSaveError) {
+        // Clerk's own messages are never shown.
+        setSaveError(t('editProfile.errSaveFailed'));
       } else {
         setSaveError(e instanceof Error ? e.message : t('editProfile.errSaveFailed'));
       }
@@ -226,6 +241,8 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
       case 'result':
         if (usernameState.value.available)
           return { text: t('profile.edit.usernameAvailable', { username: u }), tone: 'green', icon: <CircleCheck size={20} color={gs.green} /> };
+        if (usernameState.value.reason === 'invalid')
+          return { text: t('profile.edit.usernameRules'), tone: 'red', icon: <CircleX size={20} color={gs.danger} /> };
         return {
           text: usernameState.value.reason === 'reserved' ? t('profile.edit.usernameReserved') : t('profile.edit.usernameTaken'),
           tone: 'red',
@@ -333,7 +350,7 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
                     right={uh.icon}
                     autoCapitalize="none"
                     autoCorrect={false}
-                    maxLength={24}
+                    maxLength={USERNAME_MAX}
                     placeholder="username"
                     accessibilityLabel={t('profile.edit.username')}
                   />
