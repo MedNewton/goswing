@@ -39,6 +39,10 @@ export default function EmailAuthPage({
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  // Set when Clerk needs the new user to confirm their email with a code.
+  const [verifyingEmail, setVerifyingEmail] = useState<string | null>(null);
+  const [code, setCode] = useState<string>('');
+  const [notice, setNotice] = useState<string | null>(null);
 
   const validate = (): string | null => {
     const e = email.trim();
@@ -112,11 +116,20 @@ export default function EmailAuthPage({
           return;
         }
 
-        console.warn(
-          'Unexpected sign-up status (with email verification disabled):',
-          signUpAttempt.status,
-          signUpAttempt
-        );
+        // Clerk requires the email to be confirmed before the account exists:
+        // send a 6-digit code and show the code step.
+        if (signUpAttempt.unverifiedFields?.includes('email_address')) {
+          await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+          setCode('');
+          setNotice(null);
+          setVerifyingEmail(identifier);
+          return;
+        }
+
+        console.warn('Unexpected sign-up status:', signUpAttempt.status, {
+          missingFields: signUpAttempt.missingFields,
+          unverifiedFields: signUpAttempt.unverifiedFields,
+        });
         setError(t('emailAuth.errSignUpGeneric'));
       } catch (signUpErr: any) {
         console.warn('Clerk sign-up error:', JSON.stringify(signUpErr, null, 2));
@@ -134,6 +147,138 @@ export default function EmailAuthPage({
       setSubmitting(false);
     }
   };
+
+  const handleVerify = async (): Promise<void> => {
+    setError(null);
+    setNotice(null);
+    const value = code.replace(/\D/g, '');
+    if (value.length !== 6) {
+      setError(t('emailAuth.errCodeLength'));
+      return;
+    }
+    if (!signUpLoaded) {
+      setError(t('emailAuth.errInitializing'));
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const result = await signUp.attemptEmailAddressVerification({ code: value });
+      if (result.status === 'complete' && result.createdSessionId) {
+        await setActiveFromSignUp({ session: result.createdSessionId });
+        onNewUser?.();
+        return;
+      }
+      console.warn('Unexpected status after email verification:', result.status, {
+        missingFields: result.missingFields,
+      });
+      setError(t('emailAuth.errSignUpGeneric'));
+    } catch (err: any) {
+      const firstCode: string | undefined = err?.errors?.[0]?.code;
+      if (firstCode === 'form_code_incorrect') setError(t('emailAuth.errCodeIncorrect'));
+      else if (firstCode === 'verification_expired') setError(t('emailAuth.errCodeExpired'));
+      else if (firstCode === 'verification_failed' || firstCode === 'too_many_requests') setError(t('emailAuth.errCodeTooMany'));
+      else {
+        console.warn('Clerk email verification error:', JSON.stringify(err, null, 2));
+        setError(t('emailAuth.errSignUpGeneric'));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResend = async (): Promise<void> => {
+    if (!signUpLoaded) return;
+    setError(null);
+    setNotice(null);
+    try {
+      await signUp.prepareEmailAddressVerification({ strategy: 'email_code' });
+      setNotice(t('emailAuth.codeResent'));
+    } catch (err: any) {
+      console.warn('Clerk resend code error:', JSON.stringify(err, null, 2));
+      setError(t('emailAuth.errCodeResend'));
+    }
+  };
+
+  if (verifyingEmail) {
+    return (
+      <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-white">
+        <KeyboardAvoidingView
+          behavior={Platform.select({ ios: 'padding', android: undefined })}
+          className="flex-1"
+        >
+          <View className="px-4 py-3 flex-row items-center justify-between">
+            <Pressable
+              onPress={() => {
+                setVerifyingEmail(null);
+                setError(null);
+                setNotice(null);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('emailAuth.useDifferentEmail')}
+              className="h-10 w-10 items-center justify-center rounded-full active:opacity-80"
+            >
+              <Feather name="arrow-left" size={20} color="#0B1220" />
+            </Pressable>
+          </View>
+
+          <View className="flex-1 px-5">
+            <Text className="text-3xl text-black font-semibold text-center mt-6">
+              {t('emailAuth.verifyTitle')}
+            </Text>
+            <Text className="text-base text-gray600 text-center mt-3">
+              {t('emailAuth.verifyBody', { email: verifyingEmail })}
+            </Text>
+
+            <View className="mt-8">
+              <TextInput
+                value={code}
+                onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder="000000"
+                placeholderTextColor="#9CA3AF"
+                accessibilityLabel={t('emailAuth.codeLabel')}
+                className="w-full rounded-2xl bg-gray100 px-4 py-4 text-gray900 text-center text-2xl tracking-[8px]"
+              />
+            </View>
+
+            {error ? (
+              <View className="mt-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2">
+                <Text className="text-red-600">{error}</Text>
+              </View>
+            ) : null}
+            {notice ? (
+              <View className="mt-3 rounded-xl bg-green-50 border border-green-200 px-3 py-2">
+                <Text className="text-green-700">{notice}</Text>
+              </View>
+            ) : null}
+
+            <Pressable
+              onPress={handleVerify}
+              disabled={submitting}
+              accessibilityRole="button"
+              className={cx(
+                'mt-6 rounded-2xl bg-black px-5 py-4 items-center justify-center',
+                submitting && 'opacity-70'
+              )}
+            >
+              {submitting ? (
+                <ActivityIndicator color="#FFFFFF" />
+              ) : (
+                <Text className="text-white text-base font-semibold">{t('emailAuth.verify')}</Text>
+              )}
+            </Pressable>
+
+            <Pressable onPress={handleResend} accessibilityRole="button" className="mt-5 items-center py-2">
+              <Text className="text-base text-black font-medium">{t('emailAuth.resendCode')}</Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-white">
