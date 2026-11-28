@@ -11,7 +11,7 @@ import { Beer, Coffee, Martini, Mic, Music, Sparkles, Tent, Utensils, Wine } fro
 import type { Event } from '@/types/domain';
 import type { PlaceSeed, PlaceSource } from '@/navigation/routes';
 
-export type MapCategory = 'all' | 'clubs' | 'bars' | 'pubs' | 'restaurants' | 'concerts' | 'festivals' | 'rooftops';
+export type MapCategory = 'all' | 'clubs' | 'bars' | 'pubs' | 'restaurants' | 'cafes' | 'concerts' | 'festivals' | 'rooftops';
 
 export const MAP_CATEGORIES: ReadonlyArray<MapCategory> = [
   'all',
@@ -19,6 +19,7 @@ export const MAP_CATEGORIES: ReadonlyArray<MapCategory> = [
   'bars',
   'pubs',
   'restaurants',
+  'cafes',
   'concerts',
   'festivals',
   'rooftops',
@@ -37,7 +38,8 @@ const RULES: ReadonlyArray<readonly [RegExp, MapCategory]> = [
   [/rooftop|roof|terrasse/, 'rooftops'],
   [/pub|tavern|brewery|brasserie artisanale/, 'pubs'],
   [/bar|lounge|cocktail|guinguette|wine/, 'bars'],
-  [/restau|brasserie|bistro|dinner|diner|food|cafe/, 'restaurants'],
+  [/cafe|coffee|salon de the|tea room/, 'cafes'],
+  [/restau|brasserie|bistro|dinner|diner|food/, 'restaurants'],
   [/concert|live music|gig|jazz|opera|theat|music hall|concert_hall|salle/, 'concerts'],
   [/festival|open air|open-air/, 'festivals'],
 ];

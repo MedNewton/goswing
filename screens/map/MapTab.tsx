@@ -8,7 +8,7 @@ import { ActivityIndicator, Alert, Platform, Pressable, Text, View } from 'react
 import MapView, { PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import Constants from 'expo-constants';
 import { useTranslation } from 'react-i18next';
-import { MapPinOff, RefreshCw } from 'lucide-react-native';
+import { CalendarX2, MapPinOff, RefreshCw } from 'lucide-react-native';
 
 import type { Event } from '@/types/domain';
 import { gs } from '@/theme/colors';
@@ -84,6 +84,10 @@ export default function MapTab(): ReactElement {
   const pendingGps = useRef<boolean>(false);
 
   const { places, onRegion: loadPlacesFor } = useMapPlaces(location.label);
+  const [viewCenter, setViewCenter] = useState<{ latitude: number; longitude: number }>(() => ({
+    latitude: initialRegion.latitude,
+    longitude: initialRegion.longitude,
+  }));
 
   const animateTo = useCallback((latitude: number, longitude: number, d?: number) => {
     const r = regionRef.current;
@@ -190,17 +194,19 @@ export default function MapTab(): ReactElement {
     [mapEvents],
   );
 
+  // Only places in and around the visible area: places loaded for an earlier
+  // view (another city, a far pan) must not be counted or drawn off screen.
   const visiblePlaces = useMemo(() => {
-    const c = regionRef.current;
+    const viewKm = Math.max((delta / 2) * 111 * 1.5, 1.5);
     return places
       .filter((p) => matchesCategory(p.categories, category))
       .filter((p) => !eventVenues.some((v) => samePlace(v, p)))
-      .map((p) => ({ p, km: distanceKm(c, { latitude: p.lat, longitude: p.lng }) }))
+      .map((p) => ({ p, km: distanceKm(viewCenter, { latitude: p.lat, longitude: p.lng }) }))
+      .filter((x) => x.km <= viewKm)
       .sort((a, b) => a.km - b.km)
       .slice(0, MAX_PLACE_PINS)
       .map((x) => x.p);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [places, category, eventVenues, delta]);
+  }, [places, category, eventVenues, delta, viewCenter]);
 
   // ── Actions ──────────────────────────────────────────────────────────────
   const onEventPin = useCallback((id: string) => {
@@ -237,6 +243,8 @@ export default function MapTab(): ReactElement {
   const onRegionChangeComplete = useCallback(
     (r: Region, details?: { isGesture?: boolean }) => {
       regionRef.current = r;
+      // Re-filter place pins once the view moved by more than ~200 m.
+      setViewCenter((c) => (distanceKm(c, r) > 0.2 ? { latitude: r.latitude, longitude: r.longitude } : c));
       if (details?.isGesture) userMoved.current = true;
       setDelta((d) => (Math.abs(d - r.latitudeDelta) / d > 0.15 ? r.latitudeDelta : d));
       loadPlacesFor(r);
@@ -404,8 +412,11 @@ export default function MapTab(): ReactElement {
   const carouselBottom = tabBarSpace + 6;
   const showLoading = loading && events.length === 0;
   const showError = !loading && !!error && events.length === 0;
-  const showEmpty = !loading && !error && carouselItems.length === 0;
-  const stateCard = showLoading ? 96 : showError || (showEmpty && category !== 'all') ? 170 : showEmpty ? 120 : 0;
+  const noEvents = !loading && !error && carouselItems.length === 0;
+  // No events here but places are on the map: a small hint instead of the empty card.
+  const placesOnly = noEvents && visiblePlaces.length > 0;
+  const showEmpty = noEvents && !placesOnly;
+  const stateCard = showLoading ? 96 : showError || (showEmpty && category !== 'all') ? 170 : showEmpty ? 120 : placesOnly ? 44 : 0;
   const controlsBottom = carouselBottom + (carouselItems.length ? CAROUSEL_HEIGHT : stateCard ? stateCard + 16 : 0) + 8;
 
   return (
@@ -497,6 +508,19 @@ export default function MapTab(): ReactElement {
           onFocus={onCarouselFocus}
           onOpen={onCarouselOpen}
         />
+      ) : null}
+
+      {placesOnly ? (
+        <View pointerEvents="none" className="absolute left-0 right-0 items-center" style={{ bottom: carouselBottom + 16 }}>
+          <View
+            className="flex-row items-center rounded-full bg-white px-4 py-2.5"
+            style={{ gap: 8, shadowColor: '#14121F', shadowOpacity: 0.12, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 4 }}
+            accessibilityLiveRegion="polite"
+          >
+            <CalendarX2 size={16} color={gs.violet} />
+            <Text className="text-[13px] font-bold text-ink">{t('map.noEventsPlaces', { count: visiblePlaces.length })}</Text>
+          </View>
+        </View>
       ) : null}
 
       {showLoading || showError || showEmpty ? (

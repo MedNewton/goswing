@@ -6,6 +6,7 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'map.cat.bars': 'Bars',
     'map.cat.pubs': 'Pubs',
     'map.cat.restaurants': 'Restaurants',
+    'map.cat.cafes': 'Cafés',
     'map.cat.concerts': 'Concerts',
     'map.cat.festivals': 'Festivals',
     'map.cat.rooftops': 'Rooftops',
@@ -36,6 +37,8 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'map.emptyTitle': 'Nothing on the map here yet',
     'map.emptyMessage': 'No events match this filter around you. Try another category or city.',
     'map.emptyAll': 'Show everything',
+    'map.noEventsPlaces_one': 'No events here yet · {{count}} place around',
+    'map.noEventsPlaces_other': 'No events here yet · {{count}} places around',
     'map.emptyNearby': 'No upcoming events around here yet. Try another city.',
 
     'map.pop.close': 'Close pop-up',
@@ -125,6 +128,7 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'map.cat.bars': 'Bars',
     'map.cat.pubs': 'Pubs',
     'map.cat.restaurants': 'Restaurants',
+    'map.cat.cafes': 'Cafés',
     'map.cat.concerts': 'Concerts',
     'map.cat.festivals': 'Festivals',
     'map.cat.rooftops': 'Rooftops',
@@ -155,6 +159,8 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'map.emptyTitle': 'Rien sur la carte ici pour l’instant',
     'map.emptyMessage': 'Aucun événement ne correspond à ce filtre autour de vous. Essayez une autre catégorie ou ville.',
     'map.emptyAll': 'Tout afficher',
+    'map.noEventsPlaces_one': 'Pas encore d’événement ici · {{count}} lieu autour',
+    'map.noEventsPlaces_other': 'Pas encore d’événement ici · {{count}} lieux autour',
     'map.emptyNearby': 'Pas encore d’événements à venir par ici. Essayez une autre ville.',
 
     'map.pop.close': 'Fermer',
