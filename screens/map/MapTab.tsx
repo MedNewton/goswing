@@ -40,7 +40,14 @@ const PARIS_11 = { latitude: CITIES[0].latitude, longitude: CITIES[0].longitude 
 const NEAR_KM = 50;
 /** Place names show once zoomed in this far (latitude delta). */
 const LABEL_DELTA = 0.06;
-const MAX_PLACE_PINS = 80;
+/**
+ * Place pins on screen at once. Every pin is a custom view that Google Maps
+ * draws to a bitmap; dozens of them created and destroyed on each pan used
+ * enough memory to get the app killed on phones.
+ */
+const MAX_PLACE_PINS = 40;
+/** Only the nearest few places carry a name label (the rest are icons). */
+const MAX_LABELS = 12;
 
 /** Light Google style close to the prototype; hides Google's own business POIs. */
 const MAP_STYLE = [
@@ -197,12 +204,14 @@ export default function MapTab(): ReactElement {
   // Only places in and around the visible area: places loaded for an earlier
   // view (another city, a far pan) must not be counted or drawn off screen.
   const visiblePlaces = useMemo(() => {
-    const viewKm = Math.max((delta / 2) * 111 * 1.5, 1.5);
+    // The visible area plus a margin, so small pans don't add or remove pins.
+    const halfLat = (delta / 2) * 1.25;
+    const halfLng = (delta / 2) * 1.25 / Math.max(0.2, Math.cos((viewCenter.latitude * Math.PI) / 180));
     return places
+      .filter((p) => Math.abs(p.lat - viewCenter.latitude) <= halfLat && Math.abs(p.lng - viewCenter.longitude) <= halfLng)
       .filter((p) => matchesCategory(p.categories, category))
       .filter((p) => !eventVenues.some((v) => samePlace(v, p)))
       .map((p) => ({ p, km: distanceKm(viewCenter, { latitude: p.lat, longitude: p.lng }) }))
-      .filter((x) => x.km <= viewKm)
       .sort((a, b) => a.km - b.km)
       .slice(0, MAX_PLACE_PINS)
       .map((x) => x.p);
@@ -243,8 +252,13 @@ export default function MapTab(): ReactElement {
   const onRegionChangeComplete = useCallback(
     (r: Region, details?: { isGesture?: boolean }) => {
       regionRef.current = r;
-      // Re-filter place pins once the view moved by more than ~200 m.
-      setViewCenter((c) => (distanceKm(c, r) > 0.2 ? { latitude: r.latitude, longitude: r.longitude } : c));
+      // Re-pick place pins only after moving about a third of the screen, so a
+      // pan doesn't churn the markers (each change redraws native bitmaps).
+      setViewCenter((c) => {
+        const moveKm = distanceKm(c, r);
+        const thresholdKm = Math.max(0.3, (r.latitudeDelta / 2) * 111 * 0.35);
+        return moveKm > thresholdKm ? { latitude: r.latitude, longitude: r.longitude } : c;
+      });
       if (details?.isGesture) userMoved.current = true;
       setDelta((d) => (Math.abs(d - r.latitudeDelta) / d > 0.15 ? r.latitudeDelta : d));
       loadPlacesFor(r);
@@ -438,7 +452,7 @@ export default function MapTab(): ReactElement {
       >
         <HeatLayer spots={heatSpots} nativeHeatmap={NATIVE_HEATMAP} />
 
-        {visiblePlaces.map((p) => {
+        {visiblePlaces.map((p, index) => {
           const registered = p.source === 'goswing';
           return (
             <PlacePin
@@ -450,7 +464,7 @@ export default function MapTab(): ReactElement {
               kind={p.kind}
               registered={registered}
               selected={popup?.kind === 'place' && popup.id === p.id}
-              showLabel={delta <= LABEL_DELTA}
+              showLabel={delta <= LABEL_DELTA && (index < MAX_LABELS || p.source === 'goswing' || (popup?.kind === 'place' && popup.id === p.id))}
               accessibilityLabel={t(registered ? 'map.openPlace' : 'map.openPlaceNotOn', { name: p.name })}
               onPress={onPlacePin}
             />

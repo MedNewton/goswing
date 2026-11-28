@@ -625,6 +625,10 @@ const fr = {
   'emailAuth.errCodeExpired': 'Ce code a expiré. Touchez « Renvoyer le code » pour en recevoir un nouveau.',
   'emailAuth.errCodeTooMany': 'Trop de tentatives. Patientez un instant, puis renvoyez un code.',
   'emailAuth.errCodeResend': 'Impossible d’envoyer un nouveau code. Veuillez réessayer.',
+  'emailAuth.signInCodeTitle': "Confirmez qu’il s’agit bien de vous",
+  'emailAuth.signInCodeEmail': "Nous avons envoyé un code à 6 chiffres à {{email}} pour confirmer cette connexion.",
+  'emailAuth.signInCodePhone': "Nous avons envoyé un code à 6 chiffres par SMS au {{phone}} pour confirmer cette connexion.",
+  'emailAuth.signInCodeTotp': "Saisissez le code à 6 chiffres de votre application d’authentification.",
 
   // Edit profile page
   'editProfile.title': 'Modifier le profil',
