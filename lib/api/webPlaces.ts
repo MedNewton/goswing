@@ -228,3 +228,35 @@ export const googlePriceLabel = (level: number | null | undefined): string | nul
 
 /** "https://www.studio.fr/path/" → "studio.fr/path". */
 export const prettyWebsite = (url: string): string => url.replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/\/$/, '');
+
+// ─── Nearby places for the map ────────────────────────────────────────────────
+
+export type GoogleNearbyKind = 'club' | 'bar' | 'pub' | 'restaurant' | 'cafe' | 'concert_hall';
+
+export type GoogleNearbyPlace = Readonly<{
+  placeId: string;
+  name: string;
+  kind: GoogleNearbyKind;
+  location: Readonly<{ lat: number; lng: number }>;
+  address: string | null;
+}>;
+
+/**
+ * Bars, clubs, pubs, restaurants, cafés and concert halls around a point
+ * (GET {WEB}/api/mobile/places/nearby). Null when the web app is not
+ * configured or the call fails, so the map falls back to OpenStreetMap.
+ */
+export async function fetchGoogleNearby(
+  lat: number,
+  lng: number,
+  radiusM: number,
+  lang: GoogleLang,
+): Promise<ReadonlyArray<GoogleNearbyPlace> | null> {
+  const res = await webGetJson<{ places?: GoogleNearbyPlace[] }>('/api/mobile/places/nearby', {
+    lat: lat.toFixed(5),
+    lng: lng.toFixed(5),
+    radius: Math.round(radiusM),
+    lang,
+  });
+  return res && Array.isArray(res.places) ? res.places : null;
+}

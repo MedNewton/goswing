@@ -9,10 +9,11 @@ import type { Feather } from '@expo/vector-icons';
 /* ── Types ── */
 
 export type PlaceCategory =
-  | 'restaurant' | 'brasserie' | 'bistro'
+  | 'restaurant' | 'brasserie' | 'bistro' | 'cafe'
   | 'bar' | 'pub' | 'lounge' | 'guinguette' | 'taverne'
   | 'rooftop'
-  | 'discotheque' | 'club' | 'cabaret';
+  | 'discotheque' | 'club' | 'cabaret'
+  | 'concert_hall';
 
 export type NearbyPlace = Readonly<{
   id: string;
@@ -40,6 +41,8 @@ export const CATEGORY_META: Record<
   discotheque:  { icon: 'music',   color: '#EC4899', label: 'Discothèque' },
   club:         { icon: 'music',   color: '#DB2777', label: 'Club' },
   cabaret:      { icon: 'star',    color: '#E11D48', label: 'Cabaret' },
+  cafe:         { icon: 'coffee',  color: '#92400E', label: 'Café' },
+  concert_hall: { icon: 'mic',     color: '#BE185D', label: 'Concert hall' },
 };
 
 /* ── Classification ── */
@@ -66,6 +69,11 @@ function classifyPlace(tags: Record<string, string>): PlaceCategory {
     return 'bar';
   }
 
+  if (amenity === 'music_venue' || amenity === 'concert_hall') return 'concert_hall';
+  if (amenity === 'biergarten') return 'pub';
+  if (amenity === 'cafe') return 'cafe';
+  if (tags.rooftop === 'yes' || tags['roof:terrace'] === 'yes') return 'rooftop';
+
   if (amenity === 'restaurant') {
     if (all.includes('brasserie')) return 'brasserie';
     if (all.includes('bistro') || all.includes('bistrot')) return 'bistro';
@@ -77,37 +85,65 @@ function classifyPlace(tags: Record<string, string>): PlaceCategory {
 
 /* ── Fetch ── */
 
+/** Public Overpass servers, tried in order (the main one throttles busy IPs). */
+const OVERPASS_SERVERS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+];
+
+const AMENITIES = 'bar|pub|biergarten|restaurant|cafe|nightclub|music_venue';
+
+async function postOverpass(url: string, query: string, timeoutMs: number): Promise<any[] | null> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      body: `data=${encodeURIComponent(query)}`,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      signal: ctrl.signal,
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    // A query that hit the server's own timeout comes back as 200 with a remark.
+    if (!Array.isArray(json?.elements) || (json.remark && json.elements.length === 0)) return null;
+    return json.elements;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Bars, pubs, restaurants, cafés, clubs and music venues around a point from
+ * OpenStreetMap. Includes buildings/areas (ways) as well as points, since many
+ * clubs and bars are mapped as buildings. Tries each Overpass server in turn.
+ */
 export async function fetchNearbyPlaces(
   lat: number,
   lng: number,
   radiusM: number,
 ): Promise<NearbyPlace[]> {
   const query = `
-    [out:json][timeout:10];
-    (
-      node["amenity"="bar"](around:${radiusM},${lat},${lng});
-      node["amenity"="pub"](around:${radiusM},${lat},${lng});
-      node["amenity"="restaurant"](around:${radiusM},${lat},${lng});
-      node["amenity"="nightclub"](around:${radiusM},${lat},${lng});
-    );
-    out body 200;
+    [out:json][timeout:15];
+    nwr["amenity"~"^(${AMENITIES})$"]["name"](around:${Math.round(radiusM)},${lat},${lng});
+    out center tags 300;
   `;
 
-  const res = await fetch('https://overpass-api.de/api/interpreter', {
-    method: 'POST',
-    body: `data=${encodeURIComponent(query)}`,
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-  });
-
-  if (!res.ok) return [];
-
-  const json = await res.json();
-  const elements: any[] = json.elements ?? [];
+  let elements: any[] | null = null;
+  for (const url of OVERPASS_SERVERS) {
+    elements = await postOverpass(url, query, 12000);
+    if (elements) break;
+  }
+  if (!elements) return [];
 
   return elements
+    .map((el: any) => ({ ...el, lat: el.lat ?? el.center?.lat, lon: el.lon ?? el.center?.lon }))
     .filter((el: any) => el.lat && el.lon && el.tags?.name)
     .map((el: any) => ({
-      id: String(el.id),
+      id: `${el.type ?? 'node'}-${el.id}`,
       name: String(el.tags.name),
       category: classifyPlace(el.tags ?? {}),
       lat: el.lat,

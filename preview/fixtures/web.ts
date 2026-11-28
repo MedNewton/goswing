@@ -149,7 +149,37 @@ const USERNAME_RE = /^(?=.{3,24}$)[a-z0-9]+(?:[._][a-z0-9]+)*$/;
 
 const unavailable = (): MockResult => ({ status: 503, json: { error: 'not_configured' } });
 
+// Fake Google nearby places: a fixed mix laid out around whatever point the map asks for.
+const NEARBY_MIX: ReadonlyArray<readonly [string, string]> = [
+  ['club', 'Le Bataclan Club'], ['bar', 'Le Perchoir'], ['restaurant', 'Chez Paul'], ['cafe', 'Café Charbon'],
+  ['pub', 'The Frog & Rosbif'], ['bar', 'Candelaria'], ['restaurant', 'Le Servan'], ['cafe', 'Ten Belles'],
+  ['club', 'Badaboum'], ['concert_hall', 'La Maroquinerie'], ['bar', 'Le Syndicat'], ['restaurant', 'Septime'],
+  ['cafe', 'Café Méricourt'], ['pub', 'The Auld Alliance'],
+];
+
+function nearby(lat: number, lng: number): unknown[] {
+  return NEARBY_MIX.map(([kind, name], i) => {
+    const angle = (i / NEARBY_MIX.length) * Math.PI * 2;
+    const r = 0.0025 + (i % 4) * 0.0018;
+    return {
+      placeId: `nearby-${lat.toFixed(3)}-${lng.toFixed(3)}-${i}`,
+      name,
+      kind,
+      location: { lat: lat + Math.sin(angle) * r, lng: lng + Math.cos(angle) * r * 1.4 },
+      address: null,
+    };
+  });
+}
+
 export const webHandlers: MockHandler[] = [
+  {
+    method: 'GET',
+    path: /^\/api\/mobile\/places\/nearby$/,
+    handle: (r) => {
+      if (NO_WEB) return unavailable();
+      return { places: nearby(Number(r.query.get('lat')), Number(r.query.get('lng'))) };
+    },
+  },
   {
     method: 'GET',
     path: /^\/api\/mobile\/places\/lookup$/,

@@ -1,13 +1,18 @@
 // screens/map/usePlaces.ts — place pins for the visible map area.
 //
-// Nearby bars/restaurants/clubs come from OpenStreetMap (the existing
-// Overpass code in components/map/nearbyPlaces.ts); GoSwing venues come from
-// the API (see ./api.ts). An OSM place that matches a GoSwing venue is shown
-// once, as the GoSwing venue.
+// Places show whether or not there are events. Sources, in order:
+//  - GoSwing venues from the API (see ./api.ts);
+//  - nearby bars, clubs, pubs, restaurants, cafés and concert halls from Google
+//    through the GoSwing web app (lib/api/webPlaces.ts) when it is configured;
+//  - otherwise, or when that call fails, OpenStreetMap (components/map/nearbyPlaces.ts).
+// A nearby place that matches a GoSwing venue is shown once, as the GoSwing venue.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Region } from 'react-native-maps';
 
+import { useTranslation } from 'react-i18next';
+
 import { fetchNearbyPlaces, type NearbyPlace } from '@/components/map/nearbyPlaces';
+import { fetchGoogleNearby, googleLang, type GoogleNearbyPlace } from '@/lib/api/webPlaces';
 import { fetchMapVenues } from './api';
 import { categoriesOfText, samePlace, type MapPlace } from './model';
 
@@ -25,10 +30,35 @@ function osmToPlace(p: NearbyPlace): MapPlace {
   };
 }
 
+function googleToPlace(p: GoogleNearbyPlace): MapPlace {
+  return {
+    id: `g-${p.placeId}`,
+    name: p.name,
+    source: 'google',
+    kind: p.kind,
+    lat: p.location.lat,
+    lng: p.location.lng,
+    address: p.address,
+    openingHours: null,
+    categories: categoriesOfText([p.kind]),
+  };
+}
+
+/** Nearby places from Google, falling back to OpenStreetMap. */
+async function fetchNearby(lat: number, lng: number, radiusM: number, lang: 'en' | 'fr'): Promise<MapPlace[]> {
+  const google = await fetchGoogleNearby(lat, lng, radiusM, lang).catch(() => null);
+  if (google && google.length > 0) return google.map(googleToPlace);
+  const osm = await fetchNearbyPlaces(lat, lng, radiusM).catch(() => [] as NearbyPlace[]);
+  return osm.map(osmToPlace);
+}
+
 export function useMapPlaces(cityLabel: string): Readonly<{
   places: ReadonlyArray<MapPlace>;
   onRegion: (r: Region) => void;
 }> {
+  const { i18n } = useTranslation();
+  const lang = googleLang(i18n.language);
+  // Nearby places (Google or OpenStreetMap), keyed by id.
   const [osm, setOsm] = useState<ReadonlyMap<string, MapPlace>>(new Map());
   const [venues, setVenues] = useState<ReadonlyArray<MapPlace>>([]);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -41,12 +71,12 @@ export function useMapPlaces(cityLabel: string): Readonly<{
       const key = `${r.latitude.toFixed(3)},${r.longitude.toFixed(3)},${radiusM}`;
       if (key !== lastKey.current) {
         lastKey.current = key;
-        fetchNearbyPlaces(r.latitude, r.longitude, radiusM)
+        fetchNearby(r.latitude, r.longitude, radiusM, lang)
           .then((list) => {
             if (!list.length) return;
             setOsm((prev) => {
               const next = new Map(prev);
-              for (const p of list) if (!next.has(`osm-${p.id}`)) next.set(`osm-${p.id}`, osmToPlace(p));
+              for (const p of list) if (!next.has(p.id)) next.set(p.id, p);
               return next;
             });
           })
@@ -66,7 +96,7 @@ export function useMapPlaces(cityLabel: string): Readonly<{
           .catch(() => undefined);
       }
     },
-    [cityLabel],
+    [cityLabel, lang],
   );
 
   const onRegion = useCallback(
