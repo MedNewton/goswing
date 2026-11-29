@@ -43,7 +43,7 @@ export default memo(function BottomTabBar({ activeKey, onChange, badges }: Botto
   const [hint, setHint] = useState<boolean>(false);
 
   return (
-    <View pointerEvents="box-none" className="absolute inset-x-0 bottom-0 px-4" style={{ paddingBottom: Math.max(insets.bottom, 12) }}>
+    <View pointerEvents="box-none" className="absolute inset-x-0 bottom-0 px-4" style={{ paddingBottom: Math.max(insets.bottom, 12), zIndex: 10 }}>
       {hint ? (
         <View className="self-center mb-2 rounded-full px-4 py-2" style={{ backgroundColor: gs.ink }}>
           <Text className="text-[13px] font-semibold text-white">{t('gs.tab.socialSoon')}</Text>
