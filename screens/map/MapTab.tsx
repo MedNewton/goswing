@@ -654,6 +654,7 @@ export default function MapTab(): ReactElement {
                   lng: v.lng,
                   openingHours: v.openingHours ?? null,
                   venueId: v.venueId ?? null,
+                  organizerId: popupEvent.organizerId ?? null,
                 },
               });
             }}

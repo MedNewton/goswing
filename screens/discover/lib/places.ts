@@ -53,11 +53,13 @@ export function googleStatus(g: GooglePlaceDetails | null, t: TFunction): { labe
 }
 
 export function placeSeedFromVenue(v: Venue): PlaceSeed {
+  const google = v.source === 'google';
   return {
     id: v.id,
-    venueId: v.id,
+    venueId: google ? null : v.id,
+    organizerId: v.organizerId ?? null,
     name: v.name,
-    source: 'goswing',
+    source: google ? 'google' : 'goswing',
     category: v.venueType,
     address: [v.addressLine1, v.city].filter(Boolean).join(', ') || null,
     lat: v.lat,
@@ -73,6 +75,7 @@ export function placeSeedFromEvent(ev: Event, address?: string | null): PlaceSee
     name: ev.venue,
     source: 'goswing',
     category: ev.venueType ?? null,
+    organizerId: ev.organizerId ?? null,
     address: address ?? ev.city ?? null,
     lat: ev.location?.lat ?? null,
     lng: ev.location?.lng ?? null,

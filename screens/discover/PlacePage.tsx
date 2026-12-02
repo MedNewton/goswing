@@ -22,7 +22,7 @@ import { useAppNav } from '@/navigation/AppNav';
 import { useEvents } from '@/providers/EventsProvider';
 import { EmptyState, GsButton, MediaViewer, StatusChip } from '@/components/gs';
 import PostGrid from '@/components/social/PostGrid';
-import { getVenuePosts } from '@/lib/social/organizerPosts';
+import { getOrganizerPosts, getVenuePosts } from '@/lib/social/organizerPosts';
 import type { SocialPost } from '@/lib/social/types';
 import { followOrganizer, getOrganizerById, getOrganizerReviews, unfollowOrganizer, type OrganizerReview, type OrganizerWithStats } from '@/lib/supabase/organizers';
 import { gs } from '@/theme/colors';
@@ -85,7 +85,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   const venueId = place.venueId ?? null;
 
   const [venue, setVenue] = useState<Venue>(() => seedVenue(place));
-  const [loading, setLoading] = useState(!!venueId);
+  const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<Tab>('upcoming');
   const [apiEvents, setApiEvents] = useState<ReadonlyArray<VenueEvent> | null>(null);
   const [similar, setSimilar] = useState<ReadonlyArray<Venue>>([]);
@@ -100,16 +100,21 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   const [posts, setPosts] = useState<Readonly<{ items: ReadonlyArray<SocialPost>; loaded: boolean }>>({ items: [], loaded: false });
   const [viewerAt, setViewerAt] = useState<number | null>(null);
 
+  // Events held at this venue (they name the organizer when the venue does not).
+  const eventsRef = React.useRef(events);
+  eventsRef.current = events;
+
   useEffect(() => {
-    if (!venueId) return;
     let cancelled = false;
     const o = location.origin;
+    const none = Promise.reject(new Error('no venue id'));
+    none.catch(() => undefined);
     void Promise.allSettled([
-      getVenue(venueId),
-      getVenueEvents(venueId),
-      getSimilarVenues(venueId, o ? { lat: o.latitude, lng: o.longitude } : null),
-      getVenueReviews(venueId),
-      getReviewEligibility('venue', venueId),
+      venueId ? getVenue(venueId) : none,
+      venueId ? getVenueEvents(venueId) : none,
+      venueId ? getSimilarVenues(venueId, o ? { lat: o.latitude, lng: o.longitude } : null) : none,
+      venueId ? getVenueReviews(venueId) : none,
+      venueId ? getReviewEligibility('venue', venueId) : none,
     ]).then(async ([v, ev, sim, rev, el]) => {
       if (cancelled) return;
       const loaded = v.status === 'fulfilled' && v.value.id ? v.value : null;
@@ -118,8 +123,15 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       setSimilar(sim.status === 'fulfilled' ? sim.value : []);
       setVisits(el.status === 'fulfilled' ? el.value : null);
       let r = rev.status === 'fulfilled' ? rev.value : null;
-      const organizerId = loaded?.organizerId ?? null;
+      // Organizer that runs the venue: venue record, else the event we came
+      // from, else any event held at this venue.
+      const name = (loaded?.name ?? place.name).trim().toLowerCase();
+      const fromEvents = eventsRef.current.find(
+        (e) => e.organizerId && ((venueId && e.venueId === venueId) || e.venue.trim().toLowerCase() === name),
+      )?.organizerId;
+      const organizerId = loaded?.organizerId ?? place.organizerId ?? fromEvents ?? null;
       if (organizerId) {
+        setVenue((cur) => ({ ...cur, organizerId }));
         const [o2, orgRev] = await Promise.allSettled([getOrganizerById(organizerId), r ? Promise.resolve(null) : getOrganizerReviews(organizerId)]);
         if (cancelled) return;
         if (o2.status === 'fulfilled' && o2.value) {
@@ -136,11 +148,11 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [venueId]);
+  }, [venueId, place.organizerId]);
 
   useEffect(() => {
-    if (tab !== 'posts' || posts.loaded || loading || !venueId) return;
-    getVenuePosts(venueId, venue.organizerId, venue.name).then(
+    if (tab !== 'posts' || posts.loaded || loading) return;
+    (venueId ? getVenuePosts(venueId, venue.organizerId, venue.name) : venue.organizerId ? getOrganizerPosts(venue.organizerId, venue.name) : Promise.resolve([])).then(
       (items) => setPosts({ items, loaded: true }),
       () => setPosts({ items: [], loaded: true }),
     );
@@ -223,6 +235,19 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
     { key: 'reviews', label: t('discover.place.tabReviews') },
     { key: 'about', label: t('discover.place.tabAbout') },
   ];
+
+  // About: what the venue does not have yet comes from its organizer.
+  const aboutVenue = useMemo<Venue>(
+    () => ({
+      ...venue,
+      description: venue.description ?? org?.about ?? org?.tagline ?? null,
+      phone: venue.phone ?? org?.phone ?? null,
+      websiteUrl: venue.websiteUrl ?? org?.websiteUrl ?? null,
+      instagramHandle: venue.instagramHandle ?? org?.instagramHandle ?? null,
+      musicStyles: venue.musicStyles && venue.musicStyles.length > 0 ? venue.musicStyles : (org?.specialties ?? []),
+    }),
+    [venue, org],
+  );
 
   const viewerItems = useMemo(
     () => posts.items.flatMap((p) => p.media.map((m) => ({ id: `${p.id}:${m.id}`, postId: p.id, type: m.type, uri: m.url, caption: p.caption }))),
@@ -350,7 +375,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
             <ReviewsTab name={venue.name} reviews={reviews ?? { summary: null, items: [] }} visits={visits} onWrite={() => setWriteOpen(true)} />
           ) : (
             <AboutVenue
-              venue={venue}
+              venue={aboutVenue}
               google={g}
               photoHeaders={photoHeaders}
               hidePhotos

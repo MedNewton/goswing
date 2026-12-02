@@ -38,6 +38,7 @@ import { placeSeedFromVenue } from './lib/places';
 import { cityFromLabel, useDiscoverData } from './useDiscoverData';
 import { EventHeroCard, EventRowCard } from './components/EventCards';
 import { PlaceRankCard, PlaceRowCard } from './components/PlaceCards';
+import { GoogleAttribution } from '@/components/places/GoogleParts';
 import { ArtistRankCard, ArtistRowCard } from './components/ArtistCards';
 import FilterSheet from './components/FilterSheet';
 import CitySheet from './components/CitySheet';
@@ -231,6 +232,7 @@ export default function DiscoverTab(): ReactElement {
           {(full ? s.items : s.items.slice(0, ROWS_PREVIEW)).map(({ v }) => (
             <PlaceRowCard key={v.id} v={v} distanceKm={venueDistanceKm(v, origin)} onPress={() => openPlace(v)} />
           ))}
+          {s.items.some(({ v }) => v.source === 'google') ? <GoogleAttribution /> : null}
         </View>
       );
     }
