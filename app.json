@@ -77,7 +77,32 @@
           "iosGoogleMapsApiKey": "AIzaSyAElJiLEaPb1Qg-XjzE8WmjuxrQJkFsw4w",
           "androidGoogleMapsApiKey": "AIzaSyAElJiLEaPb1Qg-XjzE8WmjuxrQJkFsw4w"
         }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "GoSwing uses the camera to take photos and videos for your stories and posts.",
+          "microphonePermission": "GoSwing uses the microphone to record sound in the videos you take.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "GoSwing shows your photos and videos so you can share them in posts and stories.",
+          "cameraPermission": "GoSwing uses the camera to take photos and videos for your stories and posts.",
+          "microphonePermission": "GoSwing uses the microphone to record sound in the videos you take."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "GoSwing shows your photos and videos so you can share them in posts and stories.",
+          "savePhotosPermission": "GoSwing saves photos you take to your library.",
+          "isAccessMediaLocationEnabled": false
+        }
+      ],
+      "expo-video"
     ],
     "web": {
       "favicon": "./assets/favicon.png"

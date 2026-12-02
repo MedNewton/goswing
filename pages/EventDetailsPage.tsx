@@ -48,7 +48,7 @@ import { getVenue, type Venue } from '@/lib/api/venues';
 import { getEventLineup, setArtistFollow, type LineupItem } from '@/lib/api/artists';
 import { useAppNav } from '@/navigation/AppNav';
 import { useEvents } from '@/providers/EventsProvider';
-import { Cover, GsButton, RoundButton, StatusChip, softShadow, floatShadow } from '@/components/gs';
+import { Cover, GsButton, MediaViewer, RoundButton, StatusChip, softShadow, floatShadow } from '@/components/gs';
 import { gs } from '@/theme/colors';
 import { compactCount, dateRangeLabel, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isPast, timeRangeLabel } from '@/lib/format';
 
@@ -166,6 +166,7 @@ export default function EventDetailsPage({
 
   const [access, setAccess] = useState<EventAccess | null>(null);
   const [gallery, setGallery] = useState<ReadonlyArray<MediaItem>>([]);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [lineup, setLineup] = useState<ReadonlyArray<LineupItem> | null>(null);
   const [lineupFollow, setLineupFollow] = useState<Record<string, boolean>>({});
   const [venue, setVenue] = useState<Venue | null>(null);
@@ -551,14 +552,21 @@ export default function EventDetailsPage({
             <>
               <SectionTitle title={t('discover.event.photos')} />
               <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}>
-                {gallery.map((m) => (
-                  <Cover key={m.id} uri={m.thumbnailUrl ?? (m.mediaType === 'image' ? m.url : null)} toneKey={`${id}${m.id}`} radius={20} style={{ width: 140, height: 170 }}>
-                    {m.mediaType === 'video' ? (
-                      <View className="absolute bottom-2.5 left-2.5 h-8 w-8 items-center justify-center rounded-full bg-white">
-                        <Play size={14} color={gs.ink} fill={gs.ink} />
-                      </View>
-                    ) : null}
-                  </Cover>
+                {gallery.map((m, i) => (
+                  <Pressable
+                    key={m.id}
+                    onPress={() => setViewerIndex(i)}
+                    accessibilityRole="imagebutton"
+                    accessibilityLabel={t(m.mediaType === 'video' ? 'gs.viewer.openVideo' : 'gs.viewer.open', { index: i + 1, count: gallery.length })}
+                  >
+                    <Cover uri={m.thumbnailUrl ?? (m.mediaType === 'image' ? m.url : null)} toneKey={`${id}${m.id}`} radius={20} style={{ width: 140, height: 170 }}>
+                      {m.mediaType === 'video' ? (
+                        <View className="absolute bottom-2.5 left-2.5 h-8 w-8 items-center justify-center rounded-full bg-white">
+                          <Play size={14} color={gs.ink} fill={gs.ink} />
+                        </View>
+                      ) : null}
+                    </Cover>
+                  </Pressable>
                 ))}
               </ScrollView>
             </>
@@ -870,6 +878,12 @@ export default function EventDetailsPage({
           }
         }}
         accentColor={gs.violet}
+      />
+      <MediaViewer
+        visible={viewerIndex !== null}
+        startIndex={viewerIndex ?? 0}
+        items={gallery.map((m) => ({ id: m.id, type: m.mediaType, uri: m.url, caption: m.caption }))}
+        onClose={() => setViewerIndex(null)}
       />
       <StoryViewerModal visible={storyViewerOpen} eventId={id} eventTitle={ev.title} onClose={() => setStoryViewerOpen(false)} />
     </View>

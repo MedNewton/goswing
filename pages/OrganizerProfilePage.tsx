@@ -1,27 +1,29 @@
 // pages/OrganizerProfilePage.tsx — organizer page (org-1).
 //
 // Header (cover, logo, verified, city, followers, events hosted, rating),
-// Follow (organizer follow API), tabs Upcoming / Past / Reviews / About.
-// Data: GET /v1/organizers/:id, /events?when=upcoming|past, /reviews, /gallery.
+// Follow (organizer follow API), tabs Upcoming / Posts / Reviews / About.
+// Data: GET /v1/organizers/:id, /events?when=upcoming, /reviews, and the
+// organizer posts (spec § Q.7 route 208, falling back to the gallery).
 // "Write a review" appears only when review eligibility (Phase 4 route 154)
 // lists a visit the user has not reviewed.
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { BadgeCheck, Building2, CalendarX, Globe, AtSign, Lock, Mail, MapPin, PenLine, Phone, ShieldCheck } from 'lucide-react-native';
+import { BadgeCheck, Building2, CalendarX, Globe, AtSign, Images, Lock, Mail, MapPin, PenLine, Phone, ShieldCheck } from 'lucide-react-native';
 
-import { EmptyState, GsButton, StatusChip, Cover } from '@/components/gs';
+import { EmptyState, GsButton, MediaViewer, StatusChip } from '@/components/gs';
+import PostGrid from '@/components/social/PostGrid';
+import { getOrganizerPosts } from '@/lib/social/organizerPosts';
+import type { SocialPost } from '@/lib/social/types';
 import { gs } from '@/theme/colors';
 import { compactCount, hhmm } from '@/lib/format';
 import {
   followOrganizer,
   getOrganizerById,
   getOrganizerEvents,
-  getOrganizerGallery,
   getOrganizerReviews,
   unfollowOrganizer,
   type OrganizerEvent,
-  type OrganizerGalleryImage,
   type OrganizerReview,
   type OrganizerWithStats,
 } from '@/lib/supabase/organizers';
@@ -42,7 +44,7 @@ import { EventDateRow } from '@/screens/discover/components/EventCards';
 import WriteReviewSheet from '@/screens/discover/components/WriteReviewSheet';
 import { plainText, shareText } from '@/screens/discover/lib/places';
 
-type Tab = 'upcoming' | 'past' | 'reviews' | 'about';
+type Tab = 'upcoming' | 'posts' | 'reviews' | 'about';
 
 export type OrganizerProfilePageProps = Readonly<{
   organizerId: string;
@@ -72,9 +74,9 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
   const [refreshing, setRefreshing] = useState(false);
 
   const [upcoming, setUpcoming] = useState<Loadable<OrganizerEvent>>(EMPTY);
-  const [past, setPast] = useState<Loadable<OrganizerEvent>>(EMPTY);
+  const [posts, setPosts] = useState<Loadable<SocialPost>>(EMPTY);
+  const [viewerAt, setViewerAt] = useState<number | null>(null);
   const [reviews, setReviews] = useState<Loadable<OrganizerReview>>(EMPTY);
-  const [gallery, setGallery] = useState<ReadonlyArray<OrganizerGalleryImage>>([]);
   const [visits, setVisits] = useState<ReadonlyArray<ReviewVisit> | null>(null);
   const [writeOpen, setWriteOpen] = useState(false);
 
@@ -104,19 +106,25 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
     [organizerId, t],
   );
 
-  const loadEvents = useCallback(
-    async (when: 'upcoming' | 'past') => {
-      const set = when === 'upcoming' ? setUpcoming : setPast;
-      set((s) => ({ ...s, loading: true }));
-      try {
-        const items = await getOrganizerEvents(organizerId, when);
-        set({ items, loaded: true, loading: false });
-      } catch {
-        set((s) => ({ ...s, loaded: true, loading: false }));
-      }
-    },
-    [organizerId],
-  );
+  const loadUpcoming = useCallback(async () => {
+    setUpcoming((s) => ({ ...s, loading: true }));
+    try {
+      const items = await getOrganizerEvents(organizerId, 'upcoming');
+      setUpcoming({ items, loaded: true, loading: false });
+    } catch {
+      setUpcoming((s) => ({ ...s, loaded: true, loading: false }));
+    }
+  }, [organizerId]);
+
+  const loadPosts = useCallback(async () => {
+    setPosts((s) => ({ ...s, loading: true }));
+    try {
+      const items = await getOrganizerPosts(organizerId, organizerName ?? '');
+      setPosts({ items, loaded: true, loading: false });
+    } catch {
+      setPosts((s) => ({ ...s, loaded: true, loading: false }));
+    }
+  }, [organizerId, organizerName]);
 
   const loadReviews = useCallback(async () => {
     setReviews((s) => ({ ...s, loading: true }));
@@ -130,23 +138,22 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
 
   useEffect(() => {
     void loadOrganizer();
-    void loadEvents('upcoming');
-    getOrganizerGallery(organizerId).then(setGallery, () => setGallery([]));
+    void loadUpcoming();
     getReviewEligibility('organizer', organizerId).then(setVisits, () => setVisits(null));
-  }, [organizerId, loadOrganizer, loadEvents]);
+  }, [organizerId, loadOrganizer, loadUpcoming]);
 
   useEffect(() => {
-    if (tab === 'past' && !past.loaded && !past.loading) void loadEvents('past');
+    if (tab === 'posts' && !posts.loaded && !posts.loading) void loadPosts();
     if (tab === 'reviews' && !reviews.loaded && !reviews.loading) void loadReviews();
-  }, [tab, past.loaded, past.loading, reviews.loaded, reviews.loading, loadEvents, loadReviews]);
+  }, [tab, posts.loaded, posts.loading, reviews.loaded, reviews.loading, loadPosts, loadReviews]);
 
   const onRefresh = (): void => {
     void loadOrganizer(true);
     setUpcoming(EMPTY);
-    setPast(EMPTY);
+    setPosts(EMPTY);
     setReviews(EMPTY);
-    void loadEvents('upcoming');
-    if (tab === 'past') void loadEvents('past');
+    void loadUpcoming();
+    if (tab === 'posts') void loadPosts();
     if (tab === 'reviews') void loadReviews();
   };
 
@@ -206,6 +213,12 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
     );
   };
 
+  // Every photo and video of every post, so the viewer swipes across posts.
+  const viewerItems = useMemo(
+    () => posts.items.flatMap((p) => p.media.map((m) => ({ id: `${p.id}:${m.id}`, postId: p.id, type: m.type, uri: m.url, caption: p.caption }))),
+    [posts.items],
+  );
+
   const canWrite = !!visits && visits.some((v) => !v.reviewed);
   const lockedMsg = visits == null ? null : visits.length === 0 ? t('discover.reviews.onlyGuests') : !canWrite ? t('discover.reviews.allDone') : null;
 
@@ -231,7 +244,7 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
 
   const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
     { key: 'upcoming', label: t('discover.place.tabUpcoming') },
-    { key: 'past', label: t('discover.organizer.tabPast') },
+    { key: 'posts', label: t('discover.organizer.tabPosts') },
     { key: 'reviews', label: t('discover.place.tabReviews') },
     { key: 'about', label: t('discover.place.tabAbout') },
   ];
@@ -299,9 +312,22 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
 
         <UnderlineTabs tabs={tabs} active={tab} onChange={setTab} />
 
+        {tab === 'posts' ? (
+          <View className="pt-4">
+            {posts.loading && !posts.loaded ? (
+              <View className="items-center py-10">
+                <ActivityIndicator color={gs.violet} />
+              </View>
+            ) : posts.items.length === 0 ? (
+              <EmptyState icon={<Images size={26} color={gs.violet} />} title={t('discover.organizer.noPostsTitle')} message={t('discover.organizer.noPostsMessage', { name })} />
+            ) : (
+              <PostGrid posts={posts.items} onOpen={(p) => setViewerAt(viewerItems.findIndex((v) => v.postId === p.id))} />
+            )}
+          </View>
+        ) : null}
+
         <View className="px-5 pt-4">
           {tab === 'upcoming' ? list(upcoming, false) : null}
-          {tab === 'past' ? list(past, true) : null}
           {tab === 'reviews' ? (
             reviews.loading && !reviews.loaded ? (
               <View className="items-center py-10">
@@ -344,9 +370,11 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
               </View>
             )
           ) : null}
-          {tab === 'about' ? <About organizer={organizer} gallery={gallery} /> : null}
+          {tab === 'about' ? <About organizer={organizer} /> : null}
         </View>
       </ScrollView>
+
+      <MediaViewer visible={viewerAt !== null} startIndex={Math.max(0, viewerAt ?? 0)} items={viewerItems} onClose={() => setViewerAt(null)} />
 
       {visits ? (
         <WriteReviewSheet
@@ -371,7 +399,7 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
   );
 }
 
-function About({ organizer, gallery }: Readonly<{ organizer: OrganizerWithStats | null; gallery: ReadonlyArray<OrganizerGalleryImage> }>): ReactElement {
+function About({ organizer }: Readonly<{ organizer: OrganizerWithStats | null }>): ReactElement {
   const { t } = useTranslation();
   if (!organizer) return <View />;
   const about = plainText(organizer.about);
@@ -388,8 +416,6 @@ function About({ organizer, gallery }: Readonly<{ organizer: OrganizerWithStats 
   if (organizer.phone) rows.push({ key: 'phone', icon: <Phone size={18} color={gs.violet} />, label: organizer.phone, value: t('discover.place.call'), onPress: () => void Linking.openURL(`tel:${organizer.phone?.replace(/\s/g, '')}`).catch(() => {}) });
   if (organizer.email) rows.push({ key: 'mail', icon: <Mail size={18} color={gs.violet} />, label: organizer.email, value: t('discover.organizer.email'), onPress: () => void Linking.openURL(`mailto:${organizer.email}`).catch(() => {}) });
 
-  const images = gallery.filter((g) => g.mediaType === 'image' && g.imageUrl);
-
   return (
     <View>
       {about ? <Text className="text-[16px] leading-[23px] text-subtle">{about}</Text> : null}
@@ -403,17 +429,6 @@ function About({ organizer, gallery }: Readonly<{ organizer: OrganizerWithStats 
               <StatusChip key={s} label={s} tone="violet" />
             ))}
           </View>
-        </>
-      ) : null}
-
-      {images.length > 0 ? (
-        <>
-          <BlockTitle title={t('discover.event.photos')} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ paddingHorizontal: 20, gap: 10 }}>
-            {images.slice(0, 12).map((g) => (
-              <Cover key={g.id} uri={g.imageUrl} toneKey={g.id} radius={18} style={{ width: 140, height: 170 }} />
-            ))}
-          </ScrollView>
         </>
       ) : null}
 

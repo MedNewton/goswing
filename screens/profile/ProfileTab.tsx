@@ -1,8 +1,10 @@
-// screens/profile/ProfileTab.tsx — Profile tab root: account header, stats,
-// interests, quick settings and the account menu. No social features (posts,
-// followers, highlights) — decision 1 of the redesign.
+// screens/profile/ProfileTab.tsx — account menu: account header, stats,
+// interests, quick settings and the account menu. Since the social profile
+// became the Profile tab root, this opens from its ≡ button (route
+// `accountMenu`, with `onBack`).
 import React, { useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import { useTranslation } from 'react-i18next';
 import {
@@ -10,6 +12,7 @@ import {
   BellRing,
   Bookmark,
   Check,
+  ChevronLeft,
   CircleHelp,
   CreditCard,
   FileText,
@@ -46,10 +49,11 @@ const LANGS: ReadonlyArray<{ key: Lang; label: string }> = [
   { key: 'fr', label: 'Français' },
 ];
 
-export default function ProfileTab(): ReactElement {
+export default function ProfileTab({ onBack }: Readonly<{ onBack?: () => void }> = {}): ReactElement {
   const { t, i18n } = useTranslation();
   const nav = useAppNav();
   const tabSpace = useTabBarSpace();
+  const insets = useSafeAreaInsets();
   const { savedIds } = useEvents();
   const { signOutAsync } = useAuth();
   const { profile, extras, isLoading, error, refetch, applyProfile } = useProfile();
@@ -114,12 +118,15 @@ export default function ProfileTab(): ReactElement {
     <View className="flex-1 bg-surface">
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: tabSpace + 16 }}
+        contentContainerStyle={{ paddingBottom: onBack ? insets.bottom + 24 : tabSpace + 16 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={gs.violet} />}
       >
         <View className="flex-row items-center justify-between px-5 pt-2 pb-4">
-          <Text accessibilityRole="header" className="text-[34px] leading-[40px] font-extrabold text-ink">
-            {t('profile.home.title')}
+          {onBack ? (
+            <RoundButton icon={<ChevronLeft size={24} color={gs.ink} />} onPress={onBack} accessibilityLabel={t('gs.back')} size={44} />
+          ) : null}
+          <Text accessibilityRole="header" className={`flex-1 text-[34px] leading-[40px] font-extrabold text-ink ${onBack ? 'ml-3' : ''}`}>
+            {onBack ? t('social.menu.title') : t('profile.home.title')}
           </Text>
           <RoundButton
             icon={<Bell size={22} color={gs.ink} />}

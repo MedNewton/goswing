@@ -8,3 +8,4 @@ export { default as GsSheet } from './GsSheet';
 export { default as Cover } from './Cover';
 export { default as EmptyState } from './EmptyState';
 export { softShadow, floatShadow, cx, toneFor } from './styles';
+export { default as MediaViewer, type ViewerItem } from './MediaViewer';

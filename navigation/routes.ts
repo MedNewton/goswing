@@ -49,7 +49,9 @@ export type Route =
   // Profile area owns these screens.
   | { name: 'saved' }
   | { name: 'notifications' }
-  | { name: 'profileScreen'; screen: ProfileScreenKey };
+  | { name: 'profileScreen'; screen: ProfileScreenKey }
+  /** The account menu behind the social profile's ≡ button (former Profile tab). */
+  | { name: 'accountMenu' };
 
 /** Profile sub-screens (rendered by screens/profile/ProfileScreen.tsx). */
 export type ProfileScreenKey =
