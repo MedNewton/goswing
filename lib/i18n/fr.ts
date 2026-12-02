@@ -999,6 +999,7 @@ const fr = {
   'eventDetails.storySharedTitle': 'Story partagee !',
   'eventDetails.storySharedMessage': "Votre story est maintenant visible par les participants de l'evenement.",
   'eventDetails.couldNotShareStory': 'Impossible de partager la story',
+  'eventDetails.storyServerPending': 'Partager une story sur un événement sans billet n’est pas encore disponible. Vous pouvez quand même l’ajouter à votre story depuis votre profil.',
   'eventDetails.followers': '{{rating}} · {{count}} abonnes',
 } as const;
 

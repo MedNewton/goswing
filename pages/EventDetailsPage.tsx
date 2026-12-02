@@ -47,6 +47,7 @@ import { effectivePriceCents, getEventGallery, getEventWithExtras, getTicketOffe
 import { getVenue, type Venue } from '@/lib/api/venues';
 import { getEventLineup, setArtistFollow, type LineupItem } from '@/lib/api/artists';
 import { useAppNav } from '@/navigation/AppNav';
+import { ApiError } from '@/lib/api/client';
 import { useEvents } from '@/providers/EventsProvider';
 import { Cover, GsButton, MediaViewer, RoundButton, StatusChip, softShadow, floatShadow } from '@/components/gs';
 import { gs } from '@/theme/colors';
@@ -291,6 +292,8 @@ export default function EventDetailsPage({
   const canSuggestAndShare = Boolean(
     access && (access.canUseCheckedInActions || access.steps.reservationConfirmed || access.steps.checkedIn || access.status === 'confirmed' || access.status === 'checkedIn'),
   );
+  // Anyone signed in can share a story to an event — no ticket needed.
+  const canShareStory = !cancelled;
   const description = plainText(ev.description);
   const typeLabel = eventTypeLabel(ev);
   const genres = (ev.musicStyles ?? []).filter((g) => g && g !== typeLabel).slice(0, 2);
@@ -509,7 +512,7 @@ export default function EventDetailsPage({
                 {canSuggestAndShare ? (
                   <ActionPill icon={<Music2 size={15} color={gs.ink} />} label={t('eventDetails.suggestSongs')} onPress={() => setSuggestOpen(true)} />
                 ) : null}
-                {canSuggestAndShare ? <ActionPill icon={<Camera size={15} color={gs.ink} />} label={t('eventDetails.shareStory')} onPress={() => setStoryOpen(true)} /> : null}
+                {canShareStory ? <ActionPill icon={<Camera size={15} color={gs.ink} />} label={t('eventDetails.shareStory')} onPress={() => setStoryOpen(true)} /> : null}
                 {access.canUseCheckedInActions ? (
                   <ActionPill
                     icon={<Star size={15} color={gs.ink} />}
@@ -519,6 +522,13 @@ export default function EventDetailsPage({
                   />
                 ) : null}
               </View>
+            </View>
+          ) : null}
+
+          {/* Story: open to everyone, not only ticket holders */}
+          {!(booked && access) && canShareStory ? (
+            <View className="mt-5 flex-row">
+              <ActionPill icon={<Camera size={15} color={gs.ink} />} label={t('eventDetails.shareStory')} onPress={() => setStoryOpen(true)} />
             </View>
           ) : null}
 
@@ -872,7 +882,9 @@ export default function EventDetailsPage({
             setStoryOpen(false);
             Alert.alert(t('eventDetails.storySharedTitle'), t('eventDetails.storySharedMessage'));
           } catch (e: unknown) {
-            Alert.alert(t('eventDetails.couldNotShareStory'), e instanceof Error ? e.message : String(e));
+            // Until the server drops the old ticket rule (spec § Q.5, EXT P.1), it answers 403 to people without one.
+            const pending = e instanceof ApiError && e.status === 403 && !booked;
+            Alert.alert(t('eventDetails.couldNotShareStory'), pending ? t('eventDetails.storyServerPending') : e instanceof Error ? e.message : String(e));
           } finally {
             setStorySubmitting(false);
           }

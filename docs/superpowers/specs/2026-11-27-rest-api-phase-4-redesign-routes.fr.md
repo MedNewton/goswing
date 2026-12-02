@@ -1200,6 +1200,8 @@ Les stories de profil **partagent la table des stories d'événement** du § P d
 - Les routes P.1 à P.4 continuent de fonctionner, comme des vues filtrées sur un événement.
 - P.5 DELETE `/v1/stories/:id` supprime les deux types.
 - Les stories acceptent désormais les vidéos et les overlays, ce que P.1 ne faisait pas.
+- **Aucune condition d'accès :** tout utilisateur connecté peut publier une story, avec ou sans `eventId`. Aucune réservation, aucun contrôle d'entrée ni accès à l'événement n'est nécessaire.
+- **EXT Phase 2 P.1 :** supprimer aussi la condition de réservation de P.1. `reservationId` dans `meta` devient facultatif et n'est enregistré que s'il est fourni ; P.1 ne renvoie plus `403` aux utilisateurs sans réservation.
 
 Routes :
 
@@ -1208,7 +1210,7 @@ Routes :
   { "mediaId": "uuid", "overlays": [ Overlay ], "eventId": "uuid | null" }
   ```
   - 20 overlays au maximum.
-  - Avec un `eventId`, la règle de P.1 s'applique : l'utilisateur doit avoir une réservation pour cet événement.
+  - `eventId` sert uniquement à rattacher la story à l'événement (elle apparaît alors aussi dans P.2) ; il ne donne aucun droit supplémentaire et ne demande aucune réservation.
   - Une photo s'affiche 5 s ; une vidéo s'affiche pendant sa propre durée (15 s au plus).
 - **199** GET `/v1/users/:id/stories` → `{ "items": [Story] }` : stories actives, de la plus ancienne à la plus récente, avec `seen` pour l'appelant.
 - **200** POST `/v1/stories/:id/views` → **204**. Idempotent par spectateur ; les vues de l'auteur lui-même ne sont pas comptées.

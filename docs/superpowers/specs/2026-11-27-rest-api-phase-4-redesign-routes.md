@@ -1200,6 +1200,8 @@ Profile stories **share the event-story table** of Phase 2 § P: a story is a us
 - Routes P.1–P.4 keep working as views filtered on one event.
 - P.5 DELETE `/v1/stories/:id` deletes either kind.
 - Stories now accept videos and overlays, which P.1 did not.
+- **No access rule:** any signed-in user can post a story, with or without `eventId`. No reservation, check-in or event access is needed.
+- **EXT Phase 2 P.1:** drop the reservation requirement from P.1 as well. `reservationId` in `meta` becomes optional and is only stored when given; P.1 no longer returns `403` for users without a booking.
 
 Routes:
 
@@ -1208,7 +1210,7 @@ Routes:
   { "mediaId": "uuid", "overlays": [ Overlay ], "eventId": "uuid | null" }
   ```
   - At most 20 overlays.
-  - With `eventId`, the P.1 rule applies: the user needs a reservation for that event.
+  - `eventId` only tags the story to the event (it then also shows in P.2); it gives no extra rights and needs no reservation.
   - A photo shows for 5 s; a video shows for its own length (at most 15 s).
 - **199** GET `/v1/users/:id/stories` → `{ "items": [Story] }`: active stories, oldest first, with `seen` for the caller.
 - **200** POST `/v1/stories/:id/views` → **204**. Idempotent per viewer; the author's own views are not counted.
