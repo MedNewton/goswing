@@ -998,6 +998,7 @@ const en = {
   'eventDetails.storySharedTitle': 'Story shared!',
   'eventDetails.storySharedMessage': 'Your story is now visible to event attendees.',
   'eventDetails.couldNotShareStory': 'Could not share story',
+  'eventDetails.storyServerPending': 'Sharing a story to an event without a ticket isn’t available yet. You can still add it to your own story from your profile.',
   'eventDetails.followers': '{{rating}} · {{count}} followers',
 } as const;
 
