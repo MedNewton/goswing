@@ -239,6 +239,12 @@ export type GoogleNearbyPlace = Readonly<{
   kind: GoogleNearbyKind;
   location: Readonly<{ lat: number; lng: number }>;
   address: string | null;
+  /** With `details` (Discover) only. */
+  rating?: number | null;
+  ratingCount?: number | null;
+  openNow?: boolean | null;
+  priceLevel?: number | null;
+  photo?: Readonly<{ name: string; attribution: string | null }> | null;
 }>;
 
 /**
@@ -251,12 +257,28 @@ export async function fetchGoogleNearby(
   lng: number,
   radiusM: number,
   lang: GoogleLang,
+  details = false,
 ): Promise<ReadonlyArray<GoogleNearbyPlace> | null> {
   const res = await webGetJson<{ places?: GoogleNearbyPlace[] }>('/api/mobile/places/nearby', {
     lat: lat.toFixed(5),
     lng: lng.toFixed(5),
     radius: Math.round(radiusM),
     lang,
+    ...(details ? { details: '1' } : {}),
   });
   return res && Array.isArray(res.places) ? res.places : null;
+}
+
+/** Bearer headers for photos served by our web app (null until known). */
+export function useWebPhotoHeaders(enabled: boolean): Record<string, string> | null {
+  const [headers, setHeaders] = useState<Record<string, string> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    if (!enabled) return;
+    void webAuthHeaders().then((h) => alive && setHeaders(h));
+    return () => {
+      alive = false;
+    };
+  }, [enabled]);
+  return headers;
 }

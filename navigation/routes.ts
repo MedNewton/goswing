@@ -20,6 +20,8 @@ export type PlaceSeed = Readonly<{
   lng?: number | null;
   openingHours?: string | null;
   venueId?: string | null;
+  /** Organizer that runs the venue, when known (e.g. from an event there). */
+  organizerId?: string | null;
 }>;
 
 export type EventTab = 'about' | 'offers' | 'upcoming';

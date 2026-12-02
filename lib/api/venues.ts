@@ -59,6 +59,10 @@ export type Venue = Readonly<{
   isFollowing?: boolean;
   notifyNewEvents?: boolean;
   distanceKm?: number | null;
+  /** 'google' = a Google place shown in Discover (not on GoSwing yet). */
+  source?: 'goswing' | 'google';
+  /** The cover is a Google photo through our web app (needs the bearer header). */
+  coverNeedsAuth?: boolean;
 }>;
 
 /** Event row as returned by the venue events route (subset we use). */

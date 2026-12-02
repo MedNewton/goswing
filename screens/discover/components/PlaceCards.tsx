@@ -2,6 +2,7 @@
 import React, { type ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { useWebPhotoHeaders } from '@/lib/api/webPlaces';
 import { Star } from 'lucide-react-native';
 import type { Venue } from '@/lib/api/venues';
 import { Cover, softShadow } from '@/components/gs';
@@ -41,6 +42,7 @@ export function PlaceRankCard({
   hideRank = false,
 }: Readonly<{ v: Venue; rank: number; distanceKm: number | null; onPress: () => void; hideRank?: boolean }>): ReactElement {
   const { t } = useTranslation();
+  const photoHeaders = useWebPhotoHeaders(!!v.coverNeedsAuth);
   const status = openStatus(v, t);
   return (
     <Pressable
@@ -50,7 +52,7 @@ export function PlaceRankCard({
       className="w-[210px] overflow-hidden rounded-[22px] bg-white"
       style={softShadow}
     >
-      <Cover uri={v.coverImageUrl} toneKey={v.id} style={{ height: 124 }}>
+      <Cover uri={v.coverImageUrl} headers={photoHeaders} toneKey={v.id} style={{ height: 124 }}>
         <View className="absolute left-2.5 right-2.5 top-2.5 flex-row items-center justify-between">
           {v.rating ? <RatingPill value={v.rating.average} /> : <View />}
           {hideRank ? null : <RankBadge rank={rank} />}
@@ -80,6 +82,7 @@ export function PlaceRowCard({
   onPress,
 }: Readonly<{ v: Venue; distanceKm: number | null; onPress: () => void }>): ReactElement {
   const { t } = useTranslation();
+  const photoHeaders = useWebPhotoHeaders(!!v.coverNeedsAuth);
   const status = openStatus(v, t);
   return (
     <Pressable
@@ -89,7 +92,7 @@ export function PlaceRowCard({
       className="flex-row items-center rounded-[22px] bg-white p-3"
       style={softShadow}
     >
-      <Cover uri={v.coverImageUrl} toneKey={v.id} radius={16} style={{ width: 84, height: 84 }} />
+      <Cover uri={v.coverImageUrl} headers={photoHeaders} toneKey={v.id} radius={16} style={{ width: 84, height: 84 }} />
       <View className="flex-1 pl-3.5">
         {status ? (
           <Text className="text-[12px] font-bold" style={{ color: toneColor(status.tone) }} numberOfLines={1}>
