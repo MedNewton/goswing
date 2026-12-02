@@ -638,10 +638,6 @@ export default function MapTab(): ReactElement {
               setPopup(null);
               nav.switchTab('bookings');
             }}
-            onOpenOrganizer={(organizerId, organizerName) => {
-              setPopup(null);
-              nav.push({ name: 'organizerProfile', organizerId, organizerName });
-            }}
             onSeePlace={() => {
               const v = venueOfEvent(popupEvent);
               if (!v) return;
