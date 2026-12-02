@@ -4,7 +4,7 @@
 // backdrop slid up with the sheet. Here the backdrop fades while only the
 // sheet slides, and both run backwards on close before the modal unmounts.
 import React, { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Easing, Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 
 const OPEN_MS = 300;
 const CLOSE_MS = 220;
@@ -89,7 +89,8 @@ export default function SheetModal({ visible, onClose, backdropColor, backdropLa
 
   return (
     <Modal visible={mounted} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.root} pointerEvents={visible ? 'auto' : 'none'}>
+      {/* Sheets with a text field move up with the keyboard. */}
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined} pointerEvents={visible ? 'auto' : 'none'}>
         <Animated.View style={[StyleSheet.absoluteFill, { opacity: progress }]}>
           <Pressable
             style={[StyleSheet.absoluteFill, { backgroundColor: backdropColor }]}
@@ -109,7 +110,7 @@ export default function SheetModal({ visible, onClose, backdropColor, backdropLa
         >
           {visible ? children : lastChildren.current}
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }

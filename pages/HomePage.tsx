@@ -5,8 +5,8 @@
 // described in navigation/routes.ts and rendered below; every tab stays mounted
 // so switching back keeps its state (scroll position, filters, search).
 import '../style/globals.css';
-import React, { useCallback, useState, type ReactElement } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { Alert, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -14,6 +14,7 @@ import BottomTabBar from '@/components/navigation/BottomTabBar';
 import { AppNavProvider, useAppNav } from '@/navigation/AppNav';
 import type { EventTab, Route, TabKey } from '@/navigation/routes';
 import { EventsProvider, useEvents } from '@/providers/EventsProvider';
+import { SocialProvider } from '@/providers/SocialProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useProfile } from '@/hooks/profile/useProfile';
 import { getEventDetailsById } from '@/lib/supabase/events';
@@ -22,6 +23,7 @@ import MapTab from '@/screens/map/MapTab';
 import DiscoverTab from '@/screens/discover/DiscoverTab';
 import BookingsTab from '@/screens/bookings/BookingsTab';
 import ProfileTab from '@/screens/profile/ProfileTab';
+import SocialProfileTab from '@/screens/profile/SocialProfileTab';
 import { useBookingsBadge } from '@/screens/bookings/useBookingsBadge';
 import PlacePage from '@/screens/discover/PlacePage';
 import ArtistPage from '@/screens/discover/ArtistPage';
@@ -38,7 +40,7 @@ const TAB_ROOTS: ReadonlyArray<Readonly<{ key: TabKey; Root: () => ReactElement 
   { key: 'map', Root: MapTab },
   { key: 'discover', Root: DiscoverTab },
   { key: 'bookings', Root: BookingsTab },
-  { key: 'profile', Root: ProfileTab },
+  { key: 'profile', Root: SocialProfileTab },
 ];
 
 export default function HomePage(): ReactElement {
@@ -53,7 +55,9 @@ export default function HomePage(): ReactElement {
 
   return (
     <EventsProvider userId={userId} fallbackCity={profile?.city ?? null}>
-      <NavRoot userId={userId} />
+      <SocialProvider userId={userId}>
+        <NavRoot userId={userId} />
+      </SocialProvider>
     </EventsProvider>
   );
 }
@@ -102,6 +106,12 @@ function Shell({ userId }: Readonly<{ userId: string }>): ReactElement {
   };
 
   const top = nav.top;
+
+  // Hidden screens stay mounted, so a focused field there would keep the
+  // keyboard up over the next screen: close it on every navigation.
+  useEffect(() => {
+    Keyboard.dismiss();
+  }, [top, nav.tab]);
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-surface">
@@ -214,6 +224,8 @@ function PushedScreen({
       return <ReservationDetailsRoutePage key={`${key}-${route.reservationId}`} reservationId={route.reservationId} onBack={nav.back} />;
     case 'saved':
       return <SavedScreen key={key} onBack={nav.back} />;
+    case 'accountMenu':
+      return <ProfileTab key={key} onBack={nav.back} />;
     case 'notifications':
       return <NotificationsPage key={key} onBack={nav.back} />;
     case 'profileScreen':
