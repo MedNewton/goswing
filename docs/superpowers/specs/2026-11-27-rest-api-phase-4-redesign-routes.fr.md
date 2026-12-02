@@ -998,7 +998,7 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 13. **Stockage des médias et vidéo.** Les publications et stories demandent un stockage objet avec CDN (compatible S3 ou équivalent ; le filestore Odoo n'est pas adapté à la vidéo) et une étape de transcodage (§ Q.2). Quel service prévoyez-vous, et la limite vidéo de 60 s / 150 Mo vous convient-elle ?
 14. **Comptes privés.** Nous proposons des profils uniquement publics en v1 (§ Q.8). Voulez-vous un indicateur `isPrivate` avec demandes d'abonnement dès maintenant, ou plus tard avec l'onglet Social ?
 15. **Table des stories.** Les stories de profil partagent la table des stories d'événement de la Phase 2, avec un `eventId` facultatif (§ Q.5). D'accord, ou préférez-vous une table séparée ?
-16. **Partenaires lieu avec plusieurs lieux.** Nous proposons qu'un partenaire lieu puisse posséder plusieurs lieux, chacun avec sa page, ses publications et ses avis. D'accord, ou strictement un lieu par partenaire lieu ?
+16. **Partenaires lieu avec plusieurs lieux.** *Décidé le 2026-12-02 :* un partenaire lieu peut posséder plusieurs lieux (§ R.2).
 
 ---
 
@@ -1271,6 +1271,7 @@ Ajouter `partnerType` ∈ `venue | organizer` à la forme organisateur partout o
 
 ### R.2 EXT § D.1 — propriétaire du lieu
 
+- **Plusieurs lieux par partenaire :** un partenaire lieu peut posséder plusieurs lieux. Chaque lieu a sa propre page, ses publications, ses avis et ses abonnés. Dans l'application admin, les routes lieux de la Phase 3 ne listent et ne modifient que les lieux du partenaire.
 - **Propriétaire :** chaque lieu enregistré appartient à un seul partenaire lieu. Le champ `organizerId` du lieu (§ D.1) désigne ce propriétaire. Il est **obligatoire** pour les lieux enregistrés (jamais `null`), et seuls les partenaires lieu peuvent créer des lieux (route 82, `403` pour un organisateur).
 - **Images :** renvoyer `logoUrl` et `coverImageUrl` sur le lieu. Si le lieu n'en a pas, utiliser côté serveur le logo et la couverture du propriétaire.
 - **Pourquoi :** l'application prend l'image d'un lieu, son bouton Suivre, ses publications et ses avis chez son propriétaire. Aujourd'hui beaucoup de lieux arrivent sans `organizerId`, et l'application le devine à partir des événements du lieu. Cette supposition est fausse dès qu'un organisateur invité y organise un événement.

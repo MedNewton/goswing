@@ -998,7 +998,7 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 13. **Media storage and video.** Posts and stories need object storage with a CDN (S3-compatible or similar; the Odoo filestore is not suited to video) and a transcoding step (§ Q.2). Which service do you plan, and is the 60 s / 150 MB video limit OK?
 14. **Private accounts.** We propose public profiles only in v1 (§ Q.8). Do you want an `isPrivate` flag with follow requests now, or later with the Social tab?
 15. **Stories table.** Profile stories share the Phase 2 event-story table with an optional `eventId` (§ Q.5). OK, or do you prefer a separate table?
-16. **Venue partners with several venues.** We propose that one venue partner can own several venues, each with its own venue page, posts and reviews. OK, or is it strictly one venue per venue partner?
+16. **Venue partners with several venues.** *Decided 2026-12-02:* one venue partner can own several venues (§ R.2).
 
 ---
 
@@ -1271,6 +1271,7 @@ Add `partnerType` ∈ `venue | organizer` to the organizer shape everywhere it i
 
 ### R.2 EXT § D.1 — venue owner
 
+- **Several venues per partner:** a venue partner can own several venues. Each venue has its own page, posts, reviews and followers. In the admin app, the Phase 3 venue routes list and edit only the partner's own venues.
 - **Owner:** every registered venue belongs to exactly one venue partner. `organizerId` on the venue (§ D.1) is that owner. It is **required** for registered venues (never `null`), and only venue partners can create venues (route 82, `403` for organizers).
 - **Pictures:** return `logoUrl` and `coverImageUrl` on the venue. When the venue has none, fall back on the owner's logo and cover server-side.
 - **Why:** the app takes a venue's picture, follow button, posts and reviews from its owner. Today many venue records come without `organizerId`, so the app guesses from the venue's events. That guess is wrong as soon as a guest organizer hosts there.
