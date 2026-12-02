@@ -103,11 +103,13 @@ export default function DiscoverTab(): ReactElement {
     (f: DiscoverFilters) => {
       const ctx = ctxFor(f);
       const evs = nearbyEvents.filter((e) => eventMatches(e, ctx));
-      const places = (data.venues ?? []).filter((v) => venueMatches(v, ctx));
+      // Search looks through every registered venue, not only this city's.
+      const pool = query.trim() ? (data.allVenues ?? data.venues ?? []) : (data.venues ?? []);
+      const places = pool.filter((v) => v.source !== 'google' && venueMatches(v, ctx));
       const artists = (data.artists ?? []).filter((a) => artistMatches(a, ctx));
       return { evs, places, artists };
     },
-    [ctxFor, nearbyEvents, data.venues, data.artists],
+    [ctxFor, nearbyEvents, data.venues, data.allVenues, data.artists, query],
   );
 
   const matched = useMemo(() => compute(filters), [compute, filters]);

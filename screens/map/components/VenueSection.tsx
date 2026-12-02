@@ -21,6 +21,7 @@ import { placeKindKey } from '../model';
 import { openDirections, sharePlace } from '../actions';
 import { googleOpenState, googlePriceLabel, prettyWebsite, useGooglePlace } from '@/lib/api/webPlaces';
 import { GoogleAttribution, GooglePhotoStrip, GoogleRatingChip, GoogleWeekHours } from '@/components/places/GoogleParts';
+import { useVenueBrand } from '@/lib/venueBrand';
 
 export type VenueInfo = Readonly<{
   name: string;
@@ -35,6 +36,8 @@ export type VenueInfo = Readonly<{
   distanceKm?: number | null;
   openingHours?: string | null;
   coverImageUrl?: string | null;
+  /** Organizer that runs the venue (its logo is the venue's picture until venues have their own). */
+  organizerId?: string | null;
   toneKey: string;
 }>;
 
@@ -155,7 +158,11 @@ export default function VenueSection({
         : null;
   const googlePhotos = !media.length && g && g.photos.length > 0 && photoHeaders ? fromG(g) : null;
 
-  const cover = details?.coverImageUrl ?? venue.coverImageUrl ?? null;
+  // Profile picture: the venue's logo (or its organizer's), else its cover.
+  const brand = useVenueBrand(
+    venue.registered ? { name: venue.name, venueId: venue.venueId, organizerId: venue.organizerId, coverUrl: details?.coverImageUrl ?? venue.coverImageUrl ?? null } : null,
+  );
+  const cover = brand.logoUrl ?? details?.coverImageUrl ?? venue.coverImageUrl ?? brand.coverUrl ?? null;
 
   const toggleFollow = (): void => {
     if (following == null || !venue.venueId) return;
@@ -182,8 +189,9 @@ export default function VenueSection({
         </View>
         <View className="flex-1" style={{ gap: 4 }}>
           <Pressable
-            onPress={onSeePlace}
-            accessibilityRole="link"
+            onPress={venue.registered ? onSeePlace : undefined}
+            disabled={!venue.registered}
+            accessibilityRole={venue.registered ? 'link' : 'text'}
             accessibilityLabel={`${t('map.pop.seePlace')}: ${venue.name}`}
             className="flex-row items-center"
             hitSlop={6}
@@ -191,7 +199,7 @@ export default function VenueSection({
             <Text className="text-[24px] leading-[28px] font-extrabold text-ink flex-shrink" style={{ letterSpacing: -0.4 }}>
               {venue.name}
             </Text>
-            <ChevronRight size={18} color={gs.muted} style={{ marginLeft: 4 }} />
+            {venue.registered ? <ChevronRight size={18} color={gs.muted} style={{ marginLeft: 4 }} /> : null}
           </Pressable>
           {!venue.registered ? (
             <View className="self-start rounded-full px-2.5 py-1" style={{ backgroundColor: gs.surface2 }}>
@@ -321,14 +329,17 @@ export default function VenueSection({
 
       {fromGoogle ? <GoogleAttribution className="-mt-2" /> : null}
 
-      <Pressable
-        onPress={onSeePlace}
-        accessibilityRole="button"
-        className="h-12 rounded-full items-center justify-center bg-white"
-        style={{ borderWidth: 1.5, borderColor: gs.lineStrong }}
-      >
-        <Text className="text-[15px] font-bold text-ink">{t('map.pop.seePlace')}</Text>
-      </Pressable>
+      {/* Only registered venues have a page. */}
+      {venue.registered ? (
+        <Pressable
+          onPress={onSeePlace}
+          accessibilityRole="button"
+          className="h-12 rounded-full items-center justify-center bg-white"
+          style={{ borderWidth: 1.5, borderColor: gs.lineStrong }}
+        >
+          <Text className="text-[15px] font-bold text-ink">{t('map.pop.seePlace')}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }

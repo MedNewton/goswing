@@ -1,32 +1,27 @@
-// screens/discover/PlacePage.tsx — place (venue) page (plc-1 / plc-rev / plc2-write).
+// screens/discover/PlacePage.tsx — venue page (plc-1 / plc-rev / plc2-write).
 //
-// GoSwing venues: the organizer page layout with a "Venue" tag — cover, logo,
-// type · city, followers · events hosted · rating, Follow, tabs Upcoming /
-// Posts / Reviews / About. What the venue routes do not send yet comes from
-// the organizer that runs the venue (cover, logo, follow, posts, reviews).
-// Places not on GoSwing (OSM / Google): a limited page with name, category,
-// address and directions.
-// Phase 4 data (rating, hours, follow, reviews, eligibility) shows only when
-// the server sends it.
-// Google details (lib/api/webPlaces.ts, when EXPO_PUBLIC_GOSWING_WEB_URL is
-// set) fill what GoSwing does not send — open status, hours, price level,
-// phone, website, photos — plus a separate "Google" rating chip. GoSwing
-// fields always win, and Google data carries an "Info from Google" line.
+// Only registered (GoSwing) venues have a page; places not on GoSwing stay in
+// the map pop-up. Organizer page layout with a "Venue" tag: cover, logo,
+// type · city, followers · events hosted · rating, Follow + directions, tabs
+// Upcoming / Posts / Reviews / About (prototype cards, VenueAbout). What the
+// venue routes do not send yet comes from the organizer that runs the venue
+// (cover, logo, follow, posts, reviews, about). Google fills the cover photo,
+// hours and contact details when neither has them ("Info from Google").
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
-import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { CalendarX, Clock, Globe, AtSign, Images, Lock, MapPin, Navigation, PenLine, Phone, Store } from 'lucide-react-native';
+import { CalendarX, Images, Lock, Navigation, PenLine, Store } from 'lucide-react-native';
 
 import type { PlaceSeed } from '@/navigation/routes';
 import { useAppNav } from '@/navigation/AppNav';
 import { useEvents } from '@/providers/EventsProvider';
-import { EmptyState, GsButton, MediaViewer, StatusChip } from '@/components/gs';
+import { EmptyState, GsButton, MediaViewer } from '@/components/gs';
 import PostGrid from '@/components/social/PostGrid';
 import { getOrganizerPosts, getVenuePosts } from '@/lib/social/organizerPosts';
 import type { SocialPost } from '@/lib/social/types';
 import { followOrganizer, getOrganizerById, getOrganizerReviews, unfollowOrganizer, type OrganizerReview, type OrganizerWithStats } from '@/lib/supabase/organizers';
 import { gs } from '@/theme/colors';
-import { compactCount, eventPriceLabel, eventStart, eventWhenLabel, formatDistance, formatMoney, hhmm, isLiveNow } from '@/lib/format';
+import { compactCount, eventPriceLabel, eventStart, eventWhenLabel, formatMoney, hhmm, isLiveNow } from '@/lib/format';
 import {
   getSimilarVenues,
   getVenue,
@@ -40,14 +35,13 @@ import {
 } from '@/lib/api/venues';
 import { getReviewEligibility, type ReviewVisit } from '@/lib/api/discover';
 
-import { BlockTitle, Card, DetailCover, InfoRow, KindChip, RatingSummary, ReviewItem, RingAvatar, StatsLine, UnderlineTabs } from './components/DetailParts';
+import { DetailCover, KindChip, RatingSummary, ReviewItem, RingAvatar, StatsLine, UnderlineTabs } from './components/DetailParts';
 import { EventDateRow } from './components/EventCards';
-import { PlaceRankCard } from './components/PlaceCards';
 import WriteReviewSheet from './components/WriteReviewSheet';
-import { googleStatus, hoursForDay, openDirections, placeSeedFromVenue, plainText, shareText, todayIndex, venueTypeLabel } from './lib/places';
-import { googlePhotoUrl, googlePriceLabel, prettyWebsite, useGooglePlace, type GooglePlaceDetails } from '@/lib/api/webPlaces';
-import { GoogleAttribution, GooglePhotoStrip, GoogleRatingChip, GoogleWeekHours } from '@/components/places/GoogleParts';
-import { venueDistanceKm } from './lib/filtering';
+import VenueAbout from './components/VenueAbout';
+import { openDirections, placeSeedFromVenue, plainText, shareText, venueTypeLabel } from './lib/places';
+import { googlePhotoUrl, useGooglePlace } from '@/lib/api/webPlaces';
+import { GoogleAttribution, GooglePhotoStrip } from '@/components/places/GoogleParts';
 
 type Tab = 'upcoming' | 'posts' | 'reviews' | 'about';
 
@@ -69,8 +63,8 @@ function seedVenue(p: PlaceSeed): Venue {
   };
 }
 
+/** Only registered (GoSwing) venues have a page; other places stay in the map pop-up. */
 export default function PlacePage({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: () => void }>): ReactElement {
-  if (place.source !== 'goswing') return <UnregisteredPlace place={place} onBack={onBack} />;
   return <GoSwingPlace place={place} onBack={onBack} />;
 }
 
@@ -228,6 +222,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   );
 
   const share = (): void => void shareText(venue.name, [subtitle, [venue.addressLine1, venue.city].filter(Boolean).join(', ')]);
+  const directions = (): void => openDirections({ lat: venue.lat, lng: venue.lng, label: venue.name, address: venue.addressLine1 });
 
   const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
     { key: 'upcoming', label: t('discover.place.tabUpcoming') },
@@ -299,17 +294,34 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
               {intro}
             </Text>
           ) : null}
-          {canFollow ? (
-            <View className="mt-4">
-              <GsButton
-                label={isFollowing ? t('discover.following') : t('discover.follow')}
-                variant={isFollowing ? 'secondary' : 'primary'}
-                fullWidth
-                loading={followBusy}
-                onPress={() => void toggleFollow()}
-              />
-            </View>
-          ) : null}
+          <View className="mt-4 flex-row items-center" style={{ gap: 10 }}>
+            {canFollow ? (
+              <View className="flex-1">
+                <GsButton
+                  label={isFollowing ? t('discover.following') : t('discover.follow')}
+                  variant={isFollowing ? 'secondary' : 'primary'}
+                  fullWidth
+                  loading={followBusy}
+                  onPress={() => void toggleFollow()}
+                />
+              </View>
+            ) : (
+              <View className="flex-1">
+                <GsButton label={t('discover.directions')} icon={<Navigation size={16} color={gs.white} />} fullWidth onPress={directions} />
+              </View>
+            )}
+            {canFollow ? (
+              <Pressable
+                onPress={directions}
+                accessibilityRole="button"
+                accessibilityLabel={t('discover.directions')}
+                className="h-12 w-12 items-center justify-center rounded-full bg-white"
+                style={{ borderWidth: 1.5, borderColor: gs.lineStrong }}
+              >
+                <Navigation size={20} color={gs.violet} fill={gs.violet} />
+              </Pressable>
+            ) : null}
+          </View>
         </View>
 
         <UnderlineTabs tabs={tabs} active={tab} onChange={setTab} />
@@ -374,11 +386,9 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           ) : tab === 'reviews' ? (
             <ReviewsTab name={venue.name} reviews={reviews ?? { summary: null, items: [] }} visits={visits} onWrite={() => setWriteOpen(true)} />
           ) : (
-            <AboutVenue
+            <VenueAbout
               venue={aboutVenue}
               google={g}
-              photoHeaders={photoHeaders}
-              hidePhotos
               similar={similar}
               onOpenPlace={(v) => nav.push({ name: 'place', place: placeSeedFromVenue(v) })}
             />
@@ -479,304 +489,6 @@ function ReviewsTab({
           })}
         </View>
       )}
-    </View>
-  );
-}
-
-const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
-
-function AboutVenue({
-  venue,
-  google: g,
-  photoHeaders,
-  skipFirstPhoto,
-  hidePhotos,
-  similar,
-  onOpenPlace,
-}: Readonly<{
-  venue: Venue;
-  google: GooglePlaceDetails | null;
-  photoHeaders: Record<string, string> | null;
-  /** The first Google photo is already the cover. */
-  skipFirstPhoto?: boolean;
-  /** Photos show in the Posts tab instead. */
-  hidePhotos?: boolean;
-  similar: ReadonlyArray<Venue>;
-  onOpenPlace: (v: Venue) => void;
-}>): ReactElement {
-  const { t } = useTranslation();
-  const { location } = useEvents();
-  const today = todayIndex();
-  const hours = venue.openingHours ?? [];
-  const desc = plainText(venue.description);
-  const ownAddress = [venue.addressLine1, [venue.postalCode, venue.city].filter(Boolean).join(' ')].filter(Boolean).join(', ');
-  const address = ownAddress || g?.address || '';
-  const rawSite = venue.websiteUrl ?? g?.website ?? null;
-  const site = rawSite ? (/^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`) : null;
-  const phone = venue.phone ?? g?.phone ?? null;
-  const gHours = hours.length === 0 && g?.weekdayHours.length ? g.weekdayHours : null;
-  const photos = g ? (skipFirstPhoto ? g.photos.slice(1) : g.photos) : [];
-  const gPhotos = !hidePhotos && g && photos.length > 0 && photoHeaders ? { ...g, photos } : null;
-  const fromGoogle =
-    !!gHours || !!gPhotos || (!ownAddress && !!g?.address) || (!venue.phone && !!g?.phone) || (!venue.websiteUrl && !!g?.website);
-
-  return (
-    <View>
-      {desc ? <Text className="text-[16px] leading-[23px] text-subtle">{desc}</Text> : null}
-
-      {gPhotos ? (
-        <>
-          <BlockTitle title={t('gs.google.photos')} />
-          <GooglePhotoStrip place={gPhotos} headers={photoHeaders} />
-        </>
-      ) : null}
-
-      {gHours ? (
-        <>
-          <BlockTitle title={t('discover.place.hours')} />
-          <Card className="py-2">
-            <GoogleWeekHours lines={gHours} todayLabel={t('discover.place.today')} />
-          </Card>
-        </>
-      ) : null}
-
-      {hours.length > 0 ? (
-        <>
-          <BlockTitle title={t('discover.place.hours')} />
-          <Card className="py-2">
-            {DAY_KEYS.map((k, day) => {
-              const list = hoursForDay(hours, day);
-              const on = day === today;
-              return (
-                <View
-                  key={k}
-                  className="-mx-2 flex-row items-center justify-between rounded-[12px] px-2 py-2"
-                  style={on ? { backgroundColor: gs.violetSoft } : undefined}
-                >
-                  <Text className={`text-[15px] ${on ? 'font-extrabold' : 'font-semibold'}`} style={{ color: on ? gs.violetDark : gs.ink }}>
-                    {t(`discover.day.${k}`)}
-                    {on ? ` · ${t('discover.place.today')}` : ''}
-                  </Text>
-                  <Text className={`text-[15px] ${on ? 'font-extrabold' : ''}`} style={{ color: list.length ? (on ? gs.violetDark : gs.subtle) : gs.muted }}>
-                    {list.length ? list.map((h) => `${h.opens} – ${h.closes}`).join(', ') : t('discover.place.closed')}
-                  </Text>
-                </View>
-              );
-            })}
-            {venue.openingHoursNote ? <Text className="pb-1 pt-2 text-[13px] text-muted">{venue.openingHoursNote}</Text> : null}
-          </Card>
-        </>
-      ) : null}
-
-      <BlockTitle title={t('discover.place.info')} />
-      <Card>
-        <InfoRow
-          icon={<MapPin size={18} color={gs.violet} />}
-          label={address || venue.name}
-          value={t('discover.directions')}
-          onPress={() => openDirections({ lat: venue.lat, lng: venue.lng, label: venue.name, address })}
-          last={!phone && !site && !venue.instagramHandle}
-        />
-        {phone ? (
-          <InfoRow
-            icon={<Phone size={18} color={gs.violet} />}
-            label={phone}
-            value={t('discover.place.call')}
-            onPress={() => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {})}
-            last={!site && !venue.instagramHandle}
-          />
-        ) : null}
-        {site ? (
-          <InfoRow
-            icon={<Globe size={18} color={gs.violet} />}
-            label={prettyWebsite(site)}
-            value={t('discover.place.website')}
-            onPress={() => Linking.openURL(site).catch(() => {})}
-            last={!venue.instagramHandle}
-          />
-        ) : null}
-        {venue.instagramHandle ? (
-          <InfoRow
-            icon={<AtSign size={18} color={gs.violet} />}
-            label={`@${venue.instagramHandle.replace(/^@/, '')}`}
-            value="Instagram"
-            onPress={() => Linking.openURL(`https://instagram.com/${venue.instagramHandle?.replace(/^@/, '')}`).catch(() => {})}
-            last
-          />
-        ) : null}
-      </Card>
-      {fromGoogle ? <GoogleAttribution className="mt-2" /> : null}
-
-      {venue.amenities && venue.amenities.length > 0 ? (
-        <>
-          <BlockTitle title={t('discover.place.amenities')} />
-          <View className="flex-row flex-wrap gap-2">
-            {venue.amenities.map((a) => (
-              <StatusChip key={a} label={t(`discover.amenity.${a}`, { defaultValue: a.replace(/_/g, ' ') })} tone="violet" />
-            ))}
-          </View>
-        </>
-      ) : null}
-
-      {venue.musicStyles && venue.musicStyles.length > 0 ? (
-        <>
-          <BlockTitle title={t('discover.place.music')} />
-          <View className="flex-row flex-wrap gap-2">
-            {venue.musicStyles.map((m) => (
-              <StatusChip key={m} label={m} tone="gray" />
-            ))}
-          </View>
-        </>
-      ) : null}
-
-      {similar.length > 0 ? (
-        <>
-          <BlockTitle title={t('discover.place.similar')} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="-mx-5" contentContainerStyle={{ paddingHorizontal: 20, gap: 14, paddingBottom: 6 }}>
-            {similar.map((v, i) => (
-              <PlaceRankCard key={v.id} v={v} rank={i + 1} distanceKm={venueDistanceKm(v, location.origin)} onPress={() => onOpenPlace(v)} hideRank />
-            ))}
-          </ScrollView>
-        </>
-      ) : null}
-    </View>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Not on GoSwing (OSM / Google)
-// ---------------------------------------------------------------------------
-
-function UnregisteredPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: () => void }>): ReactElement {
-  const { t } = useTranslation();
-  const { location } = useEvents();
-  // Google details make this page richer when the web app is configured.
-  const { place: g, photoHeaders } = useGooglePlace({ name: place.name, lat: place.lat, lng: place.lng });
-  const dist =
-    location.origin && place.lat != null && place.lng != null
-      ? formatDistance(venueDistanceKm({ ...seedVenue(place) }, location.origin))
-      : null;
-  const category = venueTypeLabel(place.category, t);
-  const address = place.address || g?.address || null;
-  const status = googleStatus(g, t);
-  const price = googlePriceLabel(g?.priceLevel);
-  const site = g?.website ? (/^https?:\/\//i.test(g.website) ? g.website : `https://${g.website}`) : null;
-  const phone = g?.phone ?? null;
-  const weekHours = g?.weekdayHours.length ? g.weekdayHours : null;
-  const rawHours = weekHours ? null : place.openingHours;
-  const cover = g && photoHeaders ? g.photos[0] : undefined;
-  const coverUri = cover ? googlePhotoUrl(cover.name, 1200) : null;
-  const morePhotos = g && photoHeaders && g.photos.length > 1 ? { ...g, photos: g.photos.slice(1) } : null;
-  const fromGoogle = !!g && (!!status || !!price || g.rating != null || !!weekHours || !!phone || !!site || !!coverUri || (!place.address && !!g.address));
-  const directions = (): void => openDirections({ lat: place.lat, lng: place.lng, label: place.name, address });
-  return (
-    <View className="flex-1 bg-surface">
-      <ScrollView contentContainerStyle={{ paddingBottom: 48 }}>
-        <DetailCover
-          uri={coverUri}
-          headers={coverUri ? photoHeaders : null}
-          caption={cover?.attribution ? t('gs.google.photoBy', { name: cover.attribution }) : null}
-          toneKey={place.id}
-          onBack={onBack}
-          onShare={() => void shareText(place.name, [category, address])}
-          height={coverUri ? 190 : 150}
-        />
-        <View className="px-5">
-          <View className="-mt-12">
-            <RingAvatar name={place.name} />
-          </View>
-          <Text className="mt-3 text-[28px] font-extrabold leading-[33px] text-ink" accessibilityRole="header">
-            {place.name}
-          </Text>
-          <View className="mt-2">
-            <KindChip icon={<Store size={13} color={gs.subtle} />} label={t('discover.place.notOnGoSwing')} tone="gray" />
-          </View>
-          {category || price ? <Text className="mt-2 text-[15px] text-subtle">{[category, price].filter(Boolean).join(' · ')}</Text> : null}
-          {status || dist ? (
-            <Text className="mt-1 text-[15px] text-subtle">
-              {status ? (
-                <Text className="font-extrabold" style={{ color: status.tone === 'green' ? gs.green : status.tone === 'orange' ? gs.orange : gs.muted }}>
-                  {status.label}
-                </Text>
-              ) : null}
-              {status && dist ? ' · ' : ''}
-              {dist ?? ''}
-            </Text>
-          ) : null}
-          {g?.rating != null ? (
-            <View className="mt-3">
-              <GoogleRatingChip rating={g.rating} count={g.ratingCount} />
-            </View>
-          ) : null}
-
-          <View className="mt-5 flex-row gap-x-2.5">
-            <View className="flex-1">
-              <GsButton label={t('discover.directions')} icon={<Navigation size={16} color={gs.white} />} fullWidth onPress={directions} />
-            </View>
-            {phone ? (
-              <View className="flex-1">
-                <GsButton
-                  label={t('discover.place.call')}
-                  variant="secondary"
-                  icon={<Phone size={16} color={gs.ink} />}
-                  fullWidth
-                  onPress={() => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {})}
-                />
-              </View>
-            ) : null}
-          </View>
-
-          {morePhotos ? (
-            <>
-              <BlockTitle title={t('gs.google.photos')} />
-              <GooglePhotoStrip place={morePhotos} headers={photoHeaders} />
-            </>
-          ) : null}
-
-          {weekHours ? (
-            <>
-              <BlockTitle title={t('discover.place.hours')} />
-              <Card className="py-2">
-                <GoogleWeekHours lines={weekHours} todayLabel={t('discover.place.today')} />
-              </Card>
-            </>
-          ) : null}
-
-          <BlockTitle title={t('discover.place.info')} />
-          <Card>
-            <InfoRow
-              icon={<MapPin size={18} color={gs.violet} />}
-              label={address || place.name}
-              value={dist ?? t('discover.directions')}
-              onPress={directions}
-              last={!rawHours && !phone && !site}
-            />
-            {rawHours ? (
-              <InfoRow icon={<Clock size={18} color={gs.violet} />} label={rawHours} value={t('discover.place.hours')} last={!phone && !site} />
-            ) : null}
-            {phone ? (
-              <InfoRow
-                icon={<Phone size={18} color={gs.violet} />}
-                label={phone}
-                value={t('discover.place.call')}
-                onPress={() => Linking.openURL(`tel:${phone.replace(/[^\d+]/g, '')}`).catch(() => {})}
-                last={!site}
-              />
-            ) : null}
-            {site ? (
-              <InfoRow
-                icon={<Globe size={18} color={gs.violet} />}
-                label={prettyWebsite(site)}
-                value={t('discover.place.website')}
-                onPress={() => Linking.openURL(site).catch(() => {})}
-                last
-              />
-            ) : null}
-          </Card>
-          {fromGoogle ? <GoogleAttribution className="mt-2" /> : null}
-          <Text className="mt-4 text-[13px] leading-[19px] text-muted">{t('discover.place.notOnGoSwingNote')}</Text>
-        </View>
-      </ScrollView>
     </View>
   );
 }

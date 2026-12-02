@@ -395,6 +395,7 @@ export default function MapTab(): ReactElement {
       registered: true,
       source: 'goswing',
       venueId: e.venueId ? String(e.venueId) : (match?.venueId ?? null),
+      organizerId: e.organizerId ?? null,
       lat: e.location.lat,
       lng: e.location.lng,
       address: match?.address ?? e.city ?? null,
