@@ -5,8 +5,8 @@
 // described in navigation/routes.ts and rendered below; every tab stays mounted
 // so switching back keeps its state (scroll position, filters, search).
 import '../style/globals.css';
-import React, { useCallback, useState, type ReactElement } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { Alert, Keyboard, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -106,6 +106,12 @@ function Shell({ userId }: Readonly<{ userId: string }>): ReactElement {
   };
 
   const top = nav.top;
+
+  // Hidden screens stay mounted, so a focused field there would keep the
+  // keyboard up over the next screen: close it on every navigation.
+  useEffect(() => {
+    Keyboard.dismiss();
+  }, [top, nav.tab]);
 
   return (
     <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-surface">

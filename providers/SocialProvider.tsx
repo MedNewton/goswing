@@ -35,8 +35,11 @@ export type SocialContextValue = Readonly<{
 const SocialContext = createContext<SocialContextValue | null>(null);
 
 export function SocialProvider({ userId, children }: Readonly<{ userId: string; children: ReactNode }>): ReactElement {
-  const { profile } = useProfile();
-  const author = useMemo(() => ({ name: profile?.name ?? '', avatarUrl: profile?.avatarUri ?? null }), [profile?.name, profile?.avatarUri]);
+  const { profile, extras } = useProfile();
+  const author = useMemo(
+    () => ({ name: profile?.name?.trim() || (extras.username ? `@${extras.username}` : ''), avatarUrl: profile?.avatarUri ?? null }),
+    [profile?.name, profile?.avatarUri, extras.username],
+  );
   const authorRef = useRef(author);
   authorRef.current = author;
 

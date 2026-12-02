@@ -299,7 +299,7 @@ export default function StoryComposer({ visible, onClose }: Readonly<{ visible: 
 
       {/* Text / location / mention entry */}
       {entry ? (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ position: 'absolute', left: 0, top: 0, width, height, backgroundColor: 'rgba(0,0,0,0.6)' }}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ position: 'absolute', left: 0, top: 0, width, height, backgroundColor: 'rgba(10,9,18,0.82)' }}>
           <View style={{ paddingTop: insets.top + 12, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'flex-end' }}>
             <Pressable onPress={commitEntry} accessibilityRole="button" style={{ height: 40, paddingHorizontal: 18, borderRadius: 20, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ fontSize: 15, fontWeight: '800', color: gs.ink }}>{t('social.story.done')}</Text>
@@ -338,7 +338,7 @@ export default function StoryComposer({ visible, onClose }: Readonly<{ visible: 
             {entry.kind === 'location' && placeSuggestions.length > 0 ? (
               <View style={{ marginTop: 14, flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
                 {placeSuggestions.map((p) => (
-                  <Pressable key={p} onPress={() => setDraft(p)} accessibilityRole="button" style={{ height: 36, paddingHorizontal: 14, borderRadius: 18, alignItems: 'center', justifyContent: 'center', ...glass }}>
+                  <Pressable key={p} onPress={() => setDraft(p)} accessibilityRole="button" style={{ height: 36, paddingHorizontal: 14, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2B2840' }}>
                     <Text style={{ color: '#fff', fontSize: 14, fontWeight: '700' }}>{p}</Text>
                   </Pressable>
                 ))}

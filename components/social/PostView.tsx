@@ -138,7 +138,7 @@ export default function PostView({
 
             {post.caption ? (
               <Text style={{ paddingHorizontal: 16, marginTop: 12, fontSize: 15, lineHeight: 21, color: gs.ink }}>
-                <Text style={{ fontWeight: '800' }}>{post.authorName} </Text>
+                {post.authorName ? <Text style={{ fontWeight: '800' }}>{post.authorName} </Text> : null}
                 {post.caption}
               </Text>
             ) : null}
