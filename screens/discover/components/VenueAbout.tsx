@@ -26,6 +26,15 @@ import { PlaceRankCard } from './PlaceCards';
 const isExpoGo = Constants.appOwnership === 'expo';
 const PROVIDER = Platform.OS === 'ios' && isExpoGo ? undefined : PROVIDER_GOOGLE;
 
+/** "4:00 PM – 2:00 AM" → "16:00 – 02:00", like GoSwing hours (prototype). */
+function to24h(text: string): string {
+  return text.replace(/(\d{1,2}):(\d{2})[\s\u202f\u00a0]*([AaPp])\.?\s?[Mm]\.?/g, (_m, h: string, m: string, ap: string) => {
+    let hh = Number(h) % 12;
+    if (ap.toLowerCase() === 'p') hh += 12;
+    return `${String(hh).padStart(2, '0')}:${m}`;
+  });
+}
+
 function AboutCard({ title, children }: Readonly<{ title?: string; children: ReactNode }>): ReactElement {
   return (
     <View className="rounded-[24px] bg-white p-5" style={softShadow}>
@@ -102,7 +111,7 @@ export default function VenueAbout({
     });
   } else if (g?.weekdayHours.length) {
     rows = g.weekdayHours.map((line, i) => {
-      const { hours } = splitWeekdayLine(line);
+      const hours = to24h(splitWeekdayLine(line).hours);
       return { key: String(i), day: dayName(i), hours, closed: /closed|fermé/i.test(hours), on: i === today };
     });
   }
