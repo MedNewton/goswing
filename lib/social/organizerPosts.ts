@@ -45,3 +45,24 @@ export async function getOrganizerPosts(organizerId: string, organizerName: stri
       createdAt: g.createdAt,
     }));
 }
+
+let venueRouteMissing = false;
+
+/**
+ * Venue Posts tab (spec § Q.7 route 209). Until it ships, the posts of the
+ * organizer that runs the venue (route 208, or its gallery) are shown.
+ */
+export async function getVenuePosts(venueId: string, organizerId: string | null, name: string): Promise<ReadonlyArray<SocialPost>> {
+  if (!venueRouteMissing) {
+    try {
+      const page = await getBoundApiCall()<{ items?: RemotePost[] }>(`/v1/venues/${encodeURIComponent(venueId)}/posts`, {
+        query: { type: 'all', limit: 60 },
+      });
+      const items = (page.items ?? []).map(mapRemotePost);
+      if (items.length > 0 || !organizerId) return items;
+    } catch (e: unknown) {
+      if (!(e instanceof ApiError) || e.status === 404 || e.status === 405 || e.status === 501) venueRouteMissing = true;
+    }
+  }
+  return organizerId ? getOrganizerPosts(organizerId, name) : [];
+}

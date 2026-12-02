@@ -1,7 +1,9 @@
 // screens/discover/PlacePage.tsx — place (venue) page (plc-1 / plc-rev / plc2-write).
 //
-// GoSwing venues: header (cover, logo, category · €-level · area, open status,
-// distance, rating), actions, tabs Upcoming / Reviews / About.
+// GoSwing venues: the organizer page layout with a "Venue" tag — cover, logo,
+// type · city, followers · events hosted · rating, Follow, tabs Upcoming /
+// Posts / Reviews / About. What the venue routes do not send yet comes from
+// the organizer that runs the venue (cover, logo, follow, posts, reviews).
 // Places not on GoSwing (OSM / Google): a limited page with name, category,
 // address and directions.
 // Phase 4 data (rating, hours, follow, reviews, eligibility) shows only when
@@ -13,12 +15,16 @@
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Linking, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { CalendarX, Clock, Globe, AtSign, Lock, MapPin, Navigation, PenLine, Phone, Store } from 'lucide-react-native';
+import { CalendarX, Clock, Globe, AtSign, Images, Lock, MapPin, Navigation, PenLine, Phone, Store } from 'lucide-react-native';
 
 import type { PlaceSeed } from '@/navigation/routes';
 import { useAppNav } from '@/navigation/AppNav';
 import { useEvents } from '@/providers/EventsProvider';
-import { EmptyState, GsButton, StatusChip } from '@/components/gs';
+import { EmptyState, GsButton, MediaViewer, StatusChip } from '@/components/gs';
+import PostGrid from '@/components/social/PostGrid';
+import { getVenuePosts } from '@/lib/social/organizerPosts';
+import type { SocialPost } from '@/lib/social/types';
+import { followOrganizer, getOrganizerById, getOrganizerReviews, unfollowOrganizer, type OrganizerReview, type OrganizerWithStats } from '@/lib/supabase/organizers';
 import { gs } from '@/theme/colors';
 import { compactCount, eventPriceLabel, eventStart, eventWhenLabel, formatDistance, formatMoney, hhmm, isLiveNow } from '@/lib/format';
 import {
@@ -38,12 +44,12 @@ import { BlockTitle, Card, DetailCover, InfoRow, KindChip, RatingSummary, Review
 import { EventDateRow } from './components/EventCards';
 import { PlaceRankCard } from './components/PlaceCards';
 import WriteReviewSheet from './components/WriteReviewSheet';
-import { googleStatus, hoursForDay, openDirections, openStatus, placeSeedFromVenue, plainText, priceLevelLabel, shareText, todayIndex, venueTypeLabel } from './lib/places';
+import { googleStatus, hoursForDay, openDirections, placeSeedFromVenue, plainText, shareText, todayIndex, venueTypeLabel } from './lib/places';
 import { googlePhotoUrl, googlePriceLabel, prettyWebsite, useGooglePlace, type GooglePlaceDetails } from '@/lib/api/webPlaces';
 import { GoogleAttribution, GooglePhotoStrip, GoogleRatingChip, GoogleWeekHours } from '@/components/places/GoogleParts';
 import { venueDistanceKm } from './lib/filtering';
 
-type Tab = 'upcoming' | 'reviews' | 'about';
+type Tab = 'upcoming' | 'posts' | 'reviews' | 'about';
 
 function seedVenue(p: PlaceSeed): Venue {
   return {
@@ -87,6 +93,12 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   const [visits, setVisits] = useState<ReadonlyArray<ReviewVisit> | null>(null);
   const [writeOpen, setWriteOpen] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
+  // The organizer that runs the venue fills what the venue routes do not send yet.
+  const [org, setOrg] = useState<OrganizerWithStats | null>(null);
+  const [orgFollowing, setOrgFollowing] = useState<boolean>(false);
+  const [orgFollowDelta, setOrgFollowDelta] = useState<number>(0);
+  const [posts, setPosts] = useState<Readonly<{ items: ReadonlyArray<SocialPost>; loaded: boolean }>>({ items: [], loaded: false });
+  const [viewerAt, setViewerAt] = useState<number | null>(null);
 
   useEffect(() => {
     if (!venueId) return;
@@ -98,13 +110,26 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       getSimilarVenues(venueId, o ? { lat: o.latitude, lng: o.longitude } : null),
       getVenueReviews(venueId),
       getReviewEligibility('venue', venueId),
-    ]).then(([v, ev, sim, rev, el]) => {
+    ]).then(async ([v, ev, sim, rev, el]) => {
       if (cancelled) return;
-      if (v.status === 'fulfilled' && v.value.id) setVenue((cur) => ({ ...cur, ...v.value, name: v.value.name || cur.name }));
+      const loaded = v.status === 'fulfilled' && v.value.id ? v.value : null;
+      if (loaded) setVenue((cur) => ({ ...cur, ...loaded, name: loaded.name || cur.name }));
       setApiEvents(ev.status === 'fulfilled' ? ev.value : null);
       setSimilar(sim.status === 'fulfilled' ? sim.value : []);
-      setReviews(rev.status === 'fulfilled' ? rev.value : null);
       setVisits(el.status === 'fulfilled' ? el.value : null);
+      let r = rev.status === 'fulfilled' ? rev.value : null;
+      const organizerId = loaded?.organizerId ?? null;
+      if (organizerId) {
+        const [o2, orgRev] = await Promise.allSettled([getOrganizerById(organizerId), r ? Promise.resolve(null) : getOrganizerReviews(organizerId)]);
+        if (cancelled) return;
+        if (o2.status === 'fulfilled' && o2.value) {
+          setOrg(o2.value);
+          setOrgFollowing(Boolean(o2.value.isFollowing));
+        }
+        // No venue reviews route yet: the organizer's reviews.
+        if (!r && orgRev.status === 'fulfilled' && orgRev.value) r = reviewsFromOrganizer(orgRev.value);
+      }
+      setReviews(r ?? { summary: null, items: [] });
       setLoading(false);
     });
     return () => {
@@ -112,6 +137,14 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [venueId]);
+
+  useEffect(() => {
+    if (tab !== 'posts' || posts.loaded || loading || !venueId) return;
+    getVenuePosts(venueId, venue.organizerId, venue.name).then(
+      (items) => setPosts({ items, loaded: true }),
+      () => setPosts({ items: [], loaded: true }),
+    );
+  }, [tab, posts.loaded, loading, venueId, venue.organizerId, venue.name]);
 
   // Upcoming events: venue route, else the loaded events list.
   const upcoming = useMemo(() => {
@@ -136,57 +169,80 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
 
   // Google fills the gaps once the GoSwing venue has loaded (so one lookup, with the final name).
   const { place: g, photoHeaders } = useGooglePlace(loading ? null : { name: venue.name, lat: venue.lat, lng: venue.lng });
-  const ownStatus = openStatus(venue, t);
-  const gStatus = ownStatus ? null : googleStatus(g, t);
-  const status = ownStatus ?? gStatus;
-  const ownPrice = priceLevelLabel(venue.priceLevel);
-  const gPrice = ownPrice ? null : googlePriceLabel(g?.priceLevel);
-  // No GoSwing cover → the first Google photo (the About strip then shows the others).
-  const gCover = !venue.coverImageUrl && g && photoHeaders ? g.photos[0] : undefined;
+  const cover = venue.coverImageUrl ?? org?.coverImageUrl ?? null;
+  const gCover = !cover && g && photoHeaders ? g.photos[0] : undefined;
   const gCoverUri = gCover ? googlePhotoUrl(gCover.name, 1200) : null;
-  const headerFromGoogle = !!gStatus || !!gPrice || g?.rating != null || !!gCoverUri;
-  const dist = formatDistance(venueDistanceKm(venue, location.origin));
-  const meta = [venueTypeLabel(venue.venueType, t), ownPrice ?? gPrice, venue.area ?? venue.city].filter(Boolean).join(' · ');
-  const canFollow = typeof venue.isFollowing === 'boolean';
-  const followers = venue.followerCount;
+  const logo = venue.logoUrl ?? org?.logoUrl ?? null;
+  const subtitle = [venueTypeLabel(venue.venueType, t), venue.area ?? venue.city ?? org?.city].filter(Boolean).join(' · ');
+  const intro = plainText(venue.description ?? org?.tagline ?? org?.about ?? '');
+
+  // Follow: the venue once venue follows exist (§ D.7), else its organizer.
+  const venueFollows = typeof venue.isFollowing === 'boolean';
+  const canFollow = venueFollows || !!org;
+  const isFollowing = venueFollows ? !!venue.isFollowing : orgFollowing;
+  const followers = venueFollows ? venue.followerCount : org ? Math.max(0, org.stats.followerCount + orgFollowDelta) : venue.followerCount;
+  const hosted = org?.stats.eventCount ?? null;
+  const rating = venue.rating?.average ?? (reviews?.summary && reviews.summary.count > 0 ? reviews.summary.average : null) ?? (org && org.stats.avgRating > 0 ? org.stats.avgRating : null);
 
   const toggleFollow = useCallback(
     async (notify?: boolean) => {
-      if (followBusy || !venueId) return;
-      const next = notify !== undefined ? true : !venue.isFollowing;
+      if (followBusy) return;
       setFollowBusy(true);
       try {
-        const r = await setVenueFollow(venueId, next, notify);
-        setVenue((v) => ({ ...v, isFollowing: r.isFollowing, followerCount: r.followerCount ?? v.followerCount, notifyNewEvents: r.notifyNewEvents ?? (notify ?? v.notifyNewEvents) }));
+        if (venueFollows && venueId) {
+          const next = notify !== undefined ? true : !venue.isFollowing;
+          const r = await setVenueFollow(venueId, next, notify);
+          setVenue((v) => ({ ...v, isFollowing: r.isFollowing, followerCount: r.followerCount ?? v.followerCount, notifyNewEvents: r.notifyNewEvents ?? (notify ?? v.notifyNewEvents) }));
+        } else if (org) {
+          const was = orgFollowing;
+          setOrgFollowing(!was);
+          setOrgFollowDelta((d) => d + (was ? -1 : 1));
+          try {
+            if (was) await unfollowOrganizer(org.id);
+            else await followOrganizer(org.id);
+          } catch (e) {
+            setOrgFollowing(was);
+            setOrgFollowDelta((d) => d + (was ? 1 : -1));
+            throw e;
+          }
+        }
       } catch (e: unknown) {
         Alert.alert(t('gs.errorTitle'), e instanceof Error ? e.message : String(e));
       } finally {
         setFollowBusy(false);
       }
     },
-    [followBusy, venueId, venue.isFollowing, t],
+    [followBusy, venueFollows, venueId, venue.isFollowing, org, orgFollowing, t],
   );
 
-  const share = (): void =>
-    void shareText(venue.name, [meta, [venue.addressLine1, venue.city].filter(Boolean).join(', ')]);
-  const directions = (): void => openDirections({ lat: venue.lat, lng: venue.lng, label: venue.name, address: venue.addressLine1 });
+  const share = (): void => void shareText(venue.name, [subtitle, [venue.addressLine1, venue.city].filter(Boolean).join(', ')]);
 
-  const tabs: Array<{ key: Tab; label: string }> = [{ key: 'upcoming', label: t('discover.place.tabUpcoming') }];
-  if (reviews) tabs.push({ key: 'reviews', label: t('discover.place.tabReviews') });
-  tabs.push({ key: 'about', label: t('discover.place.tabAbout') });
+  const tabs: ReadonlyArray<{ key: Tab; label: string }> = [
+    { key: 'upcoming', label: t('discover.place.tabUpcoming') },
+    { key: 'posts', label: t('discover.organizer.tabPosts') },
+    { key: 'reviews', label: t('discover.place.tabReviews') },
+    { key: 'about', label: t('discover.place.tabAbout') },
+  ];
+
+  const viewerItems = useMemo(
+    () => posts.items.flatMap((p) => p.media.map((m) => ({ id: `${p.id}:${m.id}`, postId: p.id, type: m.type, uri: m.url, caption: p.caption }))),
+    [posts.items],
+  );
+  // Without GoSwing posts, the Google photos show in the Posts tab instead of About.
+  const gPhotos = g && photoHeaders && g.photos.length > (gCoverUri ? 1 : 0) ? { ...g, photos: gCoverUri ? g.photos.slice(1) : g.photos } : null;
 
   return (
     <View className="flex-1 bg-surface">
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 48 }}>
         <DetailCover
-          uri={venue.coverImageUrl ?? gCoverUri}
-          headers={gCoverUri && !venue.coverImageUrl ? photoHeaders : null}
+          uri={cover ?? gCoverUri}
+          headers={gCoverUri && !cover ? photoHeaders : null}
           caption={gCoverUri && gCover?.attribution ? t('gs.google.photoBy', { name: gCover.attribution }) : null}
           toneKey={venue.id || venue.name}
           onBack={onBack}
           onShare={share}
           bell={
-            canFollow && venue.isFollowing
+            venueFollows && venue.isFollowing
               ? {
                   on: venue.notifyNewEvents !== false,
                   onPress: () => void toggleFollow(!(venue.notifyNewEvents !== false)),
@@ -197,7 +253,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
         />
         <View className="px-5">
           <View className="-mt-12 flex-row items-end">
-            <RingAvatar name={venue.name} uri={venue.logoUrl} />
+            <RingAvatar name={venue.name} uri={logo} />
             <View className="mb-2 ml-3">
               <KindChip icon={<Store size={13} color={gs.violetDark} />} label={t('discover.place.kind')} />
             </View>
@@ -205,60 +261,55 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           <Text className="mt-3 text-[28px] font-extrabold leading-[33px] text-ink" accessibilityRole="header">
             {venue.name}
           </Text>
-          {meta ? <Text className="mt-1 text-[15px] text-subtle">{meta}</Text> : null}
-          {status || dist ? (
-            <Text className="mt-1 text-[15px] text-subtle">
-              {status ? (
-                <Text className="font-extrabold" style={{ color: status.tone === 'green' ? gs.green : status.tone === 'orange' ? gs.orange : gs.muted }}>
-                  {status.label}
-                </Text>
-              ) : null}
-              {status && dist ? ' · ' : ''}
-              {dist ?? ''}
-            </Text>
-          ) : null}
+          {subtitle ? <Text className="mt-1 text-[15px] text-subtle">{subtitle}</Text> : null}
           <StatsLine
             items={[
               followers != null ? { value: compactCount(followers), label: t('discover.place.followers') } : null,
-              venue.eventsThisMonth != null ? { value: String(venue.eventsThisMonth), label: t('discover.place.eventsThisMonth') } : null,
-              venue.rating ? { value: venue.rating.average.toFixed(1), label: t('discover.place.rating'), star: true } : null,
+              hosted != null ? { value: compactCount(hosted), label: t('discover.organizer.eventsHosted') } : null,
+              rating != null ? { value: rating.toFixed(1), label: t('discover.place.rating'), star: true } : null,
             ]}
           />
-          {g?.rating != null ? (
-            <View className="mt-3">
-              <GoogleRatingChip rating={g.rating} count={g.ratingCount} />
-            </View>
+          {intro ? (
+            <Text className="mt-3 text-[15px] leading-[22px] text-subtle" numberOfLines={3}>
+              {intro}
+            </Text>
           ) : null}
-          {headerFromGoogle ? <GoogleAttribution className="mt-1.5" /> : null}
-
-          <View className="mt-4 flex-row items-center gap-x-2.5">
-            {canFollow ? (
-              <View className="flex-1">
-                <GsButton
-                  label={venue.isFollowing ? t('discover.following') : t('discover.follow')}
-                  variant={venue.isFollowing ? 'secondary' : 'primary'}
-                  fullWidth
-                  loading={followBusy}
-                  onPress={() => void toggleFollow()}
-                />
-              </View>
-            ) : null}
-            <View className="flex-1">
+          {canFollow ? (
+            <View className="mt-4">
               <GsButton
-                label={t('discover.directions')}
-                variant={canFollow ? 'secondary' : 'primary'}
-                icon={<Navigation size={16} color={canFollow ? gs.ink : gs.white} />}
+                label={isFollowing ? t('discover.following') : t('discover.follow')}
+                variant={isFollowing ? 'secondary' : 'primary'}
                 fullWidth
-                onPress={directions}
+                loading={followBusy}
+                onPress={() => void toggleFollow()}
               />
             </View>
-          </View>
+          ) : null}
         </View>
 
         <UnderlineTabs tabs={tabs} active={tab} onChange={setTab} />
 
+        {tab === 'posts' ? (
+          <View className="pt-4">
+            {!posts.loaded ? (
+              <View className="items-center py-10">
+                <ActivityIndicator color={gs.violet} />
+              </View>
+            ) : posts.items.length > 0 ? (
+              <PostGrid posts={posts.items} onOpen={(p) => setViewerAt(viewerItems.findIndex((v) => v.postId === p.id))} />
+            ) : gPhotos ? (
+              <View className="px-5">
+                <GooglePhotoStrip place={gPhotos} headers={photoHeaders} />
+                <GoogleAttribution className="mt-2" />
+              </View>
+            ) : (
+              <EmptyState icon={<Images size={26} color={gs.violet} />} title={t('discover.organizer.noPostsTitle')} message={t('discover.organizer.noPostsMessage', { name: venue.name })} />
+            )}
+          </View>
+        ) : null}
+
         <View className="px-5 pt-4">
-          {loading ? (
+          {tab === 'posts' ? null : loading ? (
             <View className="items-center py-10">
               <ActivityIndicator color={gs.violet} />
             </View>
@@ -295,20 +346,22 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
                 ))}
               </View>
             )
-          ) : tab === 'reviews' && reviews ? (
-            <ReviewsTab name={venue.name} reviews={reviews} visits={visits} onWrite={() => setWriteOpen(true)} />
+          ) : tab === 'reviews' ? (
+            <ReviewsTab name={venue.name} reviews={reviews ?? { summary: null, items: [] }} visits={visits} onWrite={() => setWriteOpen(true)} />
           ) : (
             <AboutVenue
               venue={venue}
               google={g}
               photoHeaders={photoHeaders}
-              skipFirstPhoto={!!gCoverUri}
+              hidePhotos
               similar={similar}
               onOpenPlace={(v) => nav.push({ name: 'place', place: placeSeedFromVenue(v) })}
             />
           )}
         </View>
       </ScrollView>
+
+      <MediaViewer visible={viewerAt !== null} startIndex={Math.max(0, viewerAt ?? 0)} items={viewerItems} onClose={() => setViewerAt(null)} />
 
       {visits ? (
         <WriteReviewSheet
@@ -333,6 +386,28 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       ) : null}
     </View>
   );
+}
+
+/** Organizer reviews in the venue reviews shape (until route 157 ships). */
+function reviewsFromOrganizer(list: ReadonlyArray<OrganizerReview>): VenueReviews {
+  const breakdown: Record<string, number> = {};
+  for (const r of list) {
+    const k = String(Math.min(5, Math.max(1, Math.round(r.rating))));
+    breakdown[k] = (breakdown[k] ?? 0) + 1;
+  }
+  return {
+    summary: list.length ? { average: list.reduce((a, r) => a + r.rating, 0) / list.length, count: list.length, breakdown } : null,
+    items: list.map((r) => ({
+      id: r.id,
+      rating: r.rating,
+      comment: r.comment,
+      createdAt: r.createdAt,
+      authorName: r.userName ?? '—',
+      authorAvatarUrl: r.userAvatarUrl,
+      adminReply: null,
+      helpfulCount: 0,
+    })),
+  };
 }
 
 function ReviewsTab({
@@ -390,6 +465,7 @@ function AboutVenue({
   google: g,
   photoHeaders,
   skipFirstPhoto,
+  hidePhotos,
   similar,
   onOpenPlace,
 }: Readonly<{
@@ -398,6 +474,8 @@ function AboutVenue({
   photoHeaders: Record<string, string> | null;
   /** The first Google photo is already the cover. */
   skipFirstPhoto?: boolean;
+  /** Photos show in the Posts tab instead. */
+  hidePhotos?: boolean;
   similar: ReadonlyArray<Venue>;
   onOpenPlace: (v: Venue) => void;
 }>): ReactElement {
@@ -413,7 +491,7 @@ function AboutVenue({
   const phone = venue.phone ?? g?.phone ?? null;
   const gHours = hours.length === 0 && g?.weekdayHours.length ? g.weekdayHours : null;
   const photos = g ? (skipFirstPhoto ? g.photos.slice(1) : g.photos) : [];
-  const gPhotos = g && photos.length > 0 && photoHeaders ? { ...g, photos } : null;
+  const gPhotos = !hidePhotos && g && photos.length > 0 && photoHeaders ? { ...g, photos } : null;
   const fromGoogle =
     !!gHours || !!gPhotos || (!ownAddress && !!g?.address) || (!venue.phone && !!g?.phone) || (!venue.websiteUrl && !!g?.website);
 
