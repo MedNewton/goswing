@@ -1,6 +1,7 @@
 # GoSwing — REST API Phase 4 Route Specs (Mobile Redesign)
 
 **Date:** 2026-11-27
+**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211)
 **Status:** Draft — ready to hand to OPTIDEEP
 **Apps:** `goswing` (mobile) and `goswing-admin` (partner dashboard)
 **Complements:** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) and `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -8,7 +9,7 @@
 
 This document specifies **every backend change the redesigned mobile app needs** for its four rebuilt areas — **Map, Discover, Bookings, Profile** — and everything reachable from them (event page, place page, organizer page, artist page, checkout, tickets, reviews, saved items, settings). It also specifies the **admin-side routes and fields** partners need to *produce* that data (opening hours, sale/door prices, line-ups, music voting, door check-in, payment collection).
 
-Out of scope for Phase 4: the Social tab (user-to-user follows, posts, stories feed, groups, chat, highlights), the partner workspaces inside the mobile app, the "Become an artist" request flow, the wallet (balance, top-up, auto-reload), Tripadvisor ratings and Google "popular times".
+Out of scope for Phase 4: the Social tab itself (feed, likes, comments, groups, chat) — the social **profile** with posts, stories, highlights and user follows was added on 2026-12-02 (§ Q), the partner workspaces inside the mobile app, the "Become an artist" request flow, the wallet (balance, top-up, auto-reload), Tripadvisor ratings and Google "popular times".
 
 Routes are numbered from **128** so the catalog stays contiguous: 1–7 Phase 1, 8–59 Phase 2, 60–127 Phase 3, 128+ Phase 4. Changes to existing routes are marked **EXT** with the original route number.
 
@@ -32,6 +33,7 @@ Routes are numbered from **128** so the catalog stays contiguous: 1–7 Phase 1,
 - N. Open questions
 - O. Implementation order
 - P. Mapping to the redesign screens
+- Q. Social profile, posts & stories (addendum 2026-12-02)
 
 ---
 
@@ -972,6 +974,9 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 | Account deletion | daily | § K.4 |
 | Data export | queued | § K.5 |
 | Venue code rotation | every 24 h | § L.8 |
+| Story expiry | every 5 min | Stories past `expiresAt` leave the active list (§ Q.5); they stay in the archive and in highlights |
+| Media cleanup | hourly | Uploads not attached to a post or story within 24 h are deleted (§ Q.2) |
+| Video transcoding | queued | H.264 MP4 + thumbnail; `Media.status` goes `processing → ready` (§ Q.2) |
 
 ---
 
@@ -989,6 +994,9 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 10. **Minimum age** for accounts (we propose 16) and whether `minAge` on events must be enforced at checkout (requires `dateOfBirth`).
 11. **Language.** Confirm `/v1/me/settings` has a `language` field (`en | fr`) and that emails (tickets, receipts) use it.
 12. **Map payload size.** Is `GET /v1/venues?view=pin&bbox=` with up to 500 items fast enough, or should we add server-side clustering?
+13. **Media storage and video.** Posts and stories need object storage with a CDN (S3-compatible or similar; the Odoo filestore is not suited to video) and a transcoding step (§ Q.2). Which service do you plan, and is the 60 s / 150 MB video limit OK?
+14. **Private accounts.** We propose public profiles only in v1 (§ Q.8). Do you want an `isPrivate` flag with follow requests now, or later with the Social tab?
+15. **Stories table.** Profile stories share the Phase 2 event-story table with an optional `eventId` (§ Q.5). OK, or do you prefer a separate table?
 
 ---
 
@@ -1005,6 +1013,7 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 | **P4-F** | § F artists + § L.4–L.5 + § E.2 | Artists tab, artist page, line-ups |
 | **P4-G** | § J music voting + saved songs + § L.6–L.8 | Live voting, Saved → Songs |
 | **P4-H** | § C.1 server filters, § E.1 rankings, § D.2 `bbox` | Scale: Discover and Map on large catalogs |
+| **P4-I** | § Q social profile: 186–207 (media, profiles, follows, posts, stories, highlights), then 208–211 (organizer and venue posts) | Social profile, Create post / story, organizer Posts tab. Until it ships the app keeps posts and stories on the device |
 
 The mobile app can ship Map/Discover/Bookings visuals on today's data while P4-A…C land; features light up as each slice ships.
 
@@ -1021,13 +1030,17 @@ The mobile app can ship Map/Discover/Bookings visuals on today's data while P4-A
 | **Discover** — events rows, filters, search | 1 (+ § C.1) |
 | Discover — places rows | 136, 128 |
 | Discover — artists rows | 137, 138, 142/143 |
-| **Event page** | 2, 3, 119 (gallery), 141 (line-up), 158 (reviews), 5, 6, 160–167 (music), Phase 2 K (save) |
+| **Event page** | 2, 3, 119 (gallery, opens full screen), 141 (line-up), 158 (reviews), 5, 6, 160–167 (music), Phase 2 K (save) |
 | **Place page** | 129–135, 157, 155 |
-| **Organizer page** | Phase 2 I.1–I.5 (+ review summary), 156 |
+| **Organizer page** | Phase 2 I.1–I.5 (+ review summary), 156; **Posts** tab 208 (today: Phase 2 I gallery) |
 | **Artist page** | 139, 140, 142–144 |
 | **Checkout** | 145–148, 149, Phase 2 L.1 (+ § G.4), Phase 2 F (saved cards) |
 | **Bookings** list + tickets | Phase 2 L.2/L.3 (+ § H), 148 ("Pay X now"), 153, L.4 cancel |
-| **Profile** header + overview | Phase 2 C.1 (+ § K.1) |
+| **Profile** (social): header, counts, highlights, grid | 187, 188, 199, 203, 204 (+ Phase 2 C.1 / § K.1 for name, username, bio, avatar) |
+| Profile — Create post | 186, 193 |
+| Profile — Create story, story viewer | 186, 198, 199, 200, 201 (+ P.5 delete) |
+| Profile — followers / following lists | 189–192 |
+| Profile — ≡ account menu | Phase 2 C.1, D, E, F, G (unchanged) |
 | Edit profile | C.3, 168, 169 |
 | Account settings | Clerk (our side) + 170, 171, Phase 2 G |
 | Payment methods | Phase 2 F, 151, 152 |
@@ -1041,6 +1054,203 @@ The mobile app can ship Map/Discover/Bookings visuals on today's data while P4-A
 
 ---
 
+## Q. Social profile, posts & stories (addendum 2026-12-02)
+
+The Profile tab becomes a **social profile** (prototype screens "Profile" and "Create"):
+
+- **Header:** `@username`, a **+** button (Create) and a **≡** button (account menu, the current Profile screen).
+- **Identity:** avatar with a ring when the user has an active story, name, and **posts · followers · following** counts.
+- **About and actions:** bio, city, then **Edit profile** and **Share profile**.
+- **Story highlights:** a row of circles plus **New**.
+- **Grid:** tabs **All / Photos / Videos** over a 3-column grid of posts.
+
+**Create** offers **Post** and **Story** only for now. Reels, group posts and groups come later with the Social tab.
+
+Two changes elsewhere in the app:
+
+- **Organizer page:** the **Past** tab is replaced by **Posts**, the organizer's photos and videos. The photos leave the About tab.
+- **Event page:** photos open full screen. This needs no backend change.
+
+Until these routes ship, the app keeps the user's posts, stories and highlights **on the device** (preview mode), and switches to the API as soon as route 187 answers. Nothing here blocks the other Phase 4 slices.
+
+Routes continue the catalog at **186**.
+
+### Q.1 Shared shapes
+
+```json
+// PublicUser — compact, used in lists, posts, stories
+{ "id": "uuid", "username": "mehdi.lj", "displayName": "Mehdi Louijab", "avatarUrl": "https://… | null", "hasActiveStory": true }
+
+// SocialProfile
+{
+  "id": "uuid",
+  "username": "mehdi.lj",
+  "displayName": "Mehdi Louijab",
+  "avatarUrl": "https://… | null",
+  "bio": "Deep house, live jazz and good rooftops.",
+  "city": "Paris 11e",
+  "counts": { "posts": 18, "followers": 342, "following": 198 },
+  "isMe": true,
+  "isFollowing": false,
+  "followsMe": false,
+  "hasActiveStory": true
+}
+
+// Media
+{
+  "id": "uuid",
+  "type": "image | video",
+  "status": "ready | processing",
+  "url": "https://cdn…/m/uuid.jpg",
+  "thumbnailUrl": "https://cdn…/m/uuid-thumb.jpg",
+  "width": 1080,
+  "height": 1350,
+  "durationSec": 12.4
+}
+
+// Post
+{
+  "id": "uuid",
+  "authorType": "user | organizer",
+  "author": { "id": "uuid", "username": "mehdi.lj", "displayName": "Mehdi Louijab", "avatarUrl": "…" },
+  "media": [ Media ],
+  "caption": "Best night in weeks",
+  "location": { "name": "Studio Neuf", "venueId": "uuid | null", "lat": 48.86, "lng": 2.37 },
+  "eventId": "uuid | null",
+  "createdAt": "ISO"
+}
+
+// Story
+{
+  "id": "uuid",
+  "author": PublicUser,
+  "media": Media,
+  "overlays": [ Overlay ],
+  "eventId": "uuid | null",
+  "createdAt": "ISO",
+  "expiresAt": "ISO",
+  "seen": false,
+  "viewCount": 12
+}
+
+// Overlay — x / y are the sticker centre, 0..1 from the media's top-left corner
+{ "type": "text", "text": "Tonight!", "color": "#FFFFFF", "background": "#5B36F2 | null", "x": 0.5, "y": 0.42, "scale": 1, "rotation": 0 }
+{ "type": "location", "name": "Studio Neuf", "venueId": "uuid | null", "x": 0.5, "y": 0.7 }
+{ "type": "mention", "userId": "uuid", "username": "ines.r", "x": 0.3, "y": 0.2 }
+
+// Highlight
+{ "id": "uuid", "title": "Jazz", "cover": Media, "storyCount": 6, "createdAt": "ISO" }
+```
+
+Field notes:
+
+- **Post `media`:** 1 to 10 items, shown in order. A post with several items shows a "multiple" badge in grids.
+- **`Media.durationSec`:** null for images.
+- **`Story.viewCount`:** returned to the author only.
+- **Overlays:** the app draws them over the media. The server stores them as given and never burns them into the file.
+
+### Q.2 Route 186 — POST `/v1/media` (multipart)
+
+Uploads one photo or video before it is attached to a post or story. A pre-signed variant like Phase 2 § P.6 is fine.
+
+| Part | Type | Notes |
+| ---- | ---- | ----- |
+| `file` | file | `image/jpeg`, `image/png`, `image/heic`, `video/mp4`, `video/quicktime` |
+| `purpose` | text | `post` or `story` |
+
+- **Images:** at most 15 MB. Stored with the longest side resized to 2048 px, and EXIF location removed.
+- **Videos:** at most 150 MB and 60 s for a post, 15 s for a story. Transcoded to H.264 MP4 (at most 1080p) with a `thumbnailUrl` (first frame). Video stays `processing` until transcoding is done.
+- **Response 201:** `Media`.
+- **Errors:** `413 payload_too_large`, `415 unsupported_media_type`, `422 video_too_long`.
+
+Media not attached within 24 h is deleted (§ M).
+
+### Q.3 Social profiles and user follows
+
+- **187** GET `/v1/users/:idOrUsername` → `SocialProfile`. `me` works as the id. The app also uses this route to detect that the social API is live.
+- **188** GET `/v1/users/:id/posts?type=all|photo|video&cursor=&limit=30` → `{ "items": [Post], "nextCursor" }`, newest first.
+  - `photo` returns posts that contain only images.
+  - `video` returns posts that contain at least one video.
+- **189** POST `/v1/users/:id/follow` and **190** DELETE `/v1/users/:id/follow` → `{ "isFollowing": true, "followers": 343 }`. Following yourself returns `409 conflict`. Idempotent.
+- **191** GET `/v1/users/:id/followers?cursor=&q=` and **192** GET `/v1/users/:id/following?cursor=&q=` → `{ "items": [PublicUser & { "isFollowing": true }], "nextCursor" }`.
+
+Username and bio are the § K.1 profile fields. Edit profile keeps using Phase 2 C.3, route 168 and route 169.
+
+### Q.4 Posts
+
+- **193** POST `/v1/posts` → **201** `Post`. Body:
+  ```json
+  { "mediaIds": ["uuid"], "caption": "…", "location": { "name": "Studio Neuf", "venueId": "uuid | null", "lat": 48.86, "lng": 2.37 }, "eventId": "uuid | null" }
+  ```
+  - `mediaIds`: 1 to 10 of the caller's own uploads, used in the order given.
+  - `caption`: at most 2,200 characters.
+  - `@mentions` and `#tags` are parsed from the caption and stored for later.
+  - Errors: `422 media_not_ready` (with the ids), `422 too_many_media`.
+- **194** GET `/v1/posts/:id` → `Post`.
+- **195** PATCH `/v1/posts/:id` `{ "caption"?, "location"? }` → `Post`. Author only.
+- **196** DELETE `/v1/posts/:id` → **204**. Author or admin.
+- **197** POST `/v1/posts/:id/report` `{ "reason": "spam | nudity | violence | harassment | other", "note"? }` → **202**.
+
+Likes, comments, saves and the feed belong to the Social tab and are out of scope here.
+
+### Q.5 Stories
+
+Profile stories **share the event-story table** of Phase 2 § P: a story is a user story with an optional `eventId`.
+
+- Routes P.1–P.4 keep working as views filtered on one event.
+- P.5 DELETE `/v1/stories/:id` deletes either kind.
+- Stories now accept videos and overlays, which P.1 did not.
+
+Routes:
+
+- **198** POST `/v1/stories` → **201** `Story`, with `expiresAt = createdAt + 24 h`. Body:
+  ```json
+  { "mediaId": "uuid", "overlays": [ Overlay ], "eventId": "uuid | null" }
+  ```
+  - At most 20 overlays.
+  - With `eventId`, the P.1 rule applies: the user needs a reservation for that event.
+  - A photo shows for 5 s; a video shows for its own length (at most 15 s).
+- **199** GET `/v1/users/:id/stories` → `{ "items": [Story] }`: active stories, oldest first, with `seen` for the caller.
+- **200** POST `/v1/stories/:id/views` → **204**. Idempotent per viewer; the author's own views are not counted.
+- **201** GET `/v1/stories/:id/viewers?cursor=` → `{ "items": [PublicUser & { "viewedAt": "ISO" }], "nextCursor" }`. Author only.
+- **202** GET `/v1/me/stories/archive?cursor=` → the caller's stories, active and expired, newest first. Used to build highlights.
+
+### Q.6 Highlights
+
+A highlight keeps stories visible on the profile after they expire.
+
+- **203** GET `/v1/users/:id/highlights` → `{ "items": [Highlight] }`, in the order the owner set.
+- **204** GET `/v1/highlights/:id` → `{ "highlight": Highlight, "stories": [Story] }`.
+- **205** POST `/v1/highlights` `{ "title": "Jazz", "storyIds": ["uuid"], "coverMediaId": "uuid | null" }` → **201** `Highlight`.
+  - Title: at most 30 characters.
+  - Stories: 1 to 100, all owned by the caller.
+  - Cover: defaults to the first story's media.
+- **206** PATCH `/v1/highlights/:id` `{ "title"?, "addStoryIds"?, "removeStoryIds"?, "coverMediaId"?, "position"? }` → `Highlight`.
+- **207** DELETE `/v1/highlights/:id` → **204**. The stories stay in the archive.
+
+Stories in a highlight are never purged by the expiry job; they only leave the active list.
+
+### Q.7 Organizer and venue posts
+
+- **208** GET `/v1/organizers/:id/posts?type=all|photo|video&cursor=` → `{ "items": [Post], "nextCursor" }` with `authorType: "organizer"`.
+  - **Until organizers can publish posts**, return the organizer's gallery images and videos (Phase 2 § I) as one-media posts, newest first.
+  - With that fallback, the new **Posts** tab works on today's data.
+- **209** GET `/v1/venues/:id/posts` — the same for venues. It merges the § D.6 venue media.
+- **210** POST `/v1/admin/organizers/:id/posts` (same body as route 193) and **211** DELETE `/v1/admin/posts/:id` — publishing from the partner dashboard. Roles `admin` and `owner`.
+
+Until route 208 ships, the app shows the gallery it already reads (Phase 2 I gallery) in the Posts tab.
+
+### Q.8 Rules
+
+- **Visibility:** profiles, posts and active stories are public in v1; private accounts are an open question (§ N).
+- **Author-only data:** story `viewCount` and viewers.
+- **Rate limits:** 30 posts and 100 stories per user per day (`429`).
+- **Moderation:** route 197 stores reports. Content with 3 or more open reports is hidden until an admin reviews it; the admin review route is later.
+- **Account deletion (§ K.4):** removes the user's posts, stories, highlights, media and follows.
+- **Counts:** they exclude deleted posts and deleted accounts.
+
+---
+
 ## Review checklist (for the API team)
 
 - [ ] § B prerequisites scheduled first
@@ -1049,4 +1259,5 @@ The mobile app can ship Map/Discover/Bookings visuals on today's data while P4-A
 - [ ] Seat availability accounts for holds, pay-now pending and pay-at-venue reservations
 - [ ] Release and expiry jobs are idempotent
 - [ ] Public routes accept an optional JWT (§ A.1)
+- [ ] Media storage, CDN and video transcoding chosen (§ N.13, § Q.2)
 - [ ] Open questions § N answered in writing

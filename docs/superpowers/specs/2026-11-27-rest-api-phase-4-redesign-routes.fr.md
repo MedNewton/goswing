@@ -1,6 +1,7 @@
 # GoSwing — Spécifications des routes REST API, Phase 4 (refonte mobile)
 
 **Date :** 2026-11-27
+**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211)
 **Statut :** Brouillon — prêt à transmettre à OPTIDEEP
 **Applications :** `goswing` (mobile) et `goswing-admin` (tableau de bord partenaires)
 **Complète :** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) et `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -8,7 +9,7 @@
 
 Ce document spécifie **toutes les évolutions backend nécessaires à la refonte de l'application mobile** pour ses quatre espaces reconstruits — **Carte, Découvrir, Réservations, Profil** — et tout ce qui est accessible depuis eux (page événement, page lieu, page organisateur, page artiste, paiement, billets, avis, favoris, réglages). Il spécifie aussi **les routes et champs côté admin** dont les partenaires ont besoin pour *produire* ces données (horaires d'ouverture, prix promo et prix sur place, line-ups, vote musical, contrôle des entrées, encaissement).
 
-Hors périmètre de la Phase 4 : l'onglet Social (abonnements entre utilisateurs, publications, fil de stories, groupes, messagerie, « à la une »), les espaces partenaires dans l'application mobile, le parcours « Devenir artiste », le portefeuille (solde, recharge, recharge automatique), les notes Tripadvisor et les « heures d'affluence » Google.
+Hors périmètre de la Phase 4 : l'onglet Social lui-même (fil, j'aime, commentaires, groupes, messagerie) — le **profil** social avec publications, stories, « à la une » et abonnements entre utilisateurs a été ajouté le 2026-12-02 (§ Q), les espaces partenaires dans l'application mobile, le parcours « Devenir artiste », le portefeuille (solde, recharge, recharge automatique), les notes Tripadvisor et les « heures d'affluence » Google.
 
 Les routes sont numérotées à partir de **128** pour garder un catalogue continu : 1–7 Phase 1, 8–59 Phase 2, 60–127 Phase 3, 128+ Phase 4. Les modifications de routes existantes sont marquées **EXT** avec le numéro de la route d'origine.
 
@@ -32,6 +33,7 @@ Les routes sont numérotées à partir de **128** pour garder un catalogue conti
 - N. Questions ouvertes
 - O. Ordre de mise en œuvre
 - P. Correspondance avec les écrans de la refonte
+- Q. Profil social, publications et stories (avenant du 2026-12-02)
 
 ---
 
@@ -972,6 +974,9 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 | Suppression de compte | chaque jour | § K.4 |
 | Export de données | en file d'attente | § K.5 |
 | Rotation du code du lieu | toutes les 24 h | § L.8 |
+| Expiration des stories | toutes les 5 min | Les stories dont `expiresAt` est passé quittent la liste active (§ Q.5) ; elles restent dans l'archive et dans les « à la une » |
+| Nettoyage des médias | toutes les heures | Les envois non rattachés à une publication ou une story sous 24 h sont supprimés (§ Q.2) |
+| Transcodage vidéo | en file d'attente | MP4 H.264 + vignette ; `Media.status` passe de `processing` à `ready` (§ Q.2) |
 
 ---
 
@@ -989,6 +994,9 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 10. **Âge minimum** pour créer un compte (nous proposons 16 ans), et faut-il faire respecter le `minAge` des événements au paiement (ce qui exige `dateOfBirth`) ?
 11. **Langue.** Confirmez que `/v1/me/settings` a un champ `language` (`en | fr`) et que les e-mails (billets, reçus) l'utilisent.
 12. **Volume de la carte.** `GET /v1/venues?view=pin&bbox=` avec jusqu'à 500 éléments est-il assez rapide, ou faut-il un regroupement (clustering) côté serveur ?
+13. **Stockage des médias et vidéo.** Les publications et stories demandent un stockage objet avec CDN (compatible S3 ou équivalent ; le filestore Odoo n'est pas adapté à la vidéo) et une étape de transcodage (§ Q.2). Quel service prévoyez-vous, et la limite vidéo de 60 s / 150 Mo vous convient-elle ?
+14. **Comptes privés.** Nous proposons des profils uniquement publics en v1 (§ Q.8). Voulez-vous un indicateur `isPrivate` avec demandes d'abonnement dès maintenant, ou plus tard avec l'onglet Social ?
+15. **Table des stories.** Les stories de profil partagent la table des stories d'événement de la Phase 2, avec un `eventId` facultatif (§ Q.5). D'accord, ou préférez-vous une table séparée ?
 
 ---
 
@@ -1005,6 +1013,7 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 | **P4-F** | Artistes § F + § L.4–L.5 + § E.2 | Onglet Artistes, page artiste, line-ups |
 | **P4-G** | Vote musical § J + morceaux enregistrés + § L.6–L.8 | Vote en direct, Favoris → Morceaux |
 | **P4-H** | Filtres serveur § C.1, classements § E.1, `bbox` § D.2 | Passage à l'échelle : Découvrir et Carte sur de gros catalogues |
+| **P4-I** | Profil social § Q : 186–207 (médias, profils, abonnements, publications, stories, « à la une »), puis 208–211 (publications des organisateurs et des lieux) | Profil social, Créer une publication / story, onglet Publications de l'organisateur. D'ici là, l'application garde publications et stories sur l'appareil |
 
 L'application mobile peut livrer l'interface Carte/Découvrir/Réservations sur les données actuelles pendant que P4-A à C arrivent ; les fonctionnalités s'activent au fil des lots.
 
@@ -1021,13 +1030,17 @@ L'application mobile peut livrer l'interface Carte/Découvrir/Réservations sur 
 | **Découvrir** — rangées d'événements, filtres, recherche | 1 (+ § C.1) |
 | Découvrir — rangées de lieux | 136, 128 |
 | Découvrir — rangées d'artistes | 137, 138, 142/143 |
-| **Page événement** | 2, 3, 119 (galerie), 141 (line-up), 158 (avis), 5, 6, 160–167 (musique), Phase 2 K (favori) |
+| **Page événement** | 2, 3, 119 (galerie, ouverte en plein écran), 141 (line-up), 158 (avis), 5, 6, 160–167 (musique), Phase 2 K (favori) |
 | **Page lieu** | 129–135, 157, 155 |
-| **Page organisateur** | Phase 2 I.1–I.5 (+ résumé des avis), 156 |
+| **Page organisateur** | Phase 2 I.1–I.5 (+ résumé des avis), 156 ; onglet **Publications** 208 (aujourd'hui : galerie I de la Phase 2) |
 | **Page artiste** | 139, 140, 142–144 |
 | **Paiement** | 145–148, 149, Phase 2 L.1 (+ § G.4), Phase 2 F (cartes enregistrées) |
 | **Réservations** liste + billets | Phase 2 L.2/L.3 (+ § H), 148 (« Payer X maintenant »), 153, annulation L.4 |
-| **Profil** en-tête + vue d'ensemble | Phase 2 C.1 (+ § K.1) |
+| **Profil** (social) : en-tête, compteurs, « à la une », grille | 187, 188, 199, 203, 204 (+ Phase 2 C.1 / § K.1 pour nom, nom d'utilisateur, bio, avatar) |
+| Profil — Créer une publication | 186, 193 |
+| Profil — Créer une story, lecteur de stories | 186, 198, 199, 200, 201 (+ suppression P.5) |
+| Profil — listes d'abonnés / d'abonnements | 189–192 |
+| Profil — menu du compte ≡ | Phase 2 C.1, D, E, F, G (inchangé) |
 | Modifier le profil | C.3, 168, 169 |
 | Réglages du compte | Clerk (de notre côté) + 170, 171, Phase 2 G |
 | Moyens de paiement | Phase 2 F, 151, 152 |
@@ -1041,6 +1054,203 @@ L'application mobile peut livrer l'interface Carte/Découvrir/Réservations sur 
 
 ---
 
+## Q. Profil social, publications et stories (avenant du 2026-12-02)
+
+L'onglet Profil devient un **profil social** (écrans « Profil » et « Créer » de la maquette) :
+
+- **En-tête :** `@nom_utilisateur`, un bouton **+** (Créer) et un bouton **≡** (menu du compte, l'écran Profil actuel).
+- **Identité :** avatar entouré d'un anneau quand l'utilisateur a une story active, nom, et compteurs **publications · abonnés · abonnements**.
+- **Présentation et actions :** bio, ville, puis **Modifier le profil** et **Partager le profil**.
+- **Stories à la une :** une rangée de cercles et un bouton **Nouveau**.
+- **Grille :** onglets **Tout / Photos / Vidéos** au-dessus d'une grille de publications sur 3 colonnes.
+
+**Créer** ne propose pour l'instant que **Publication** et **Story**. Les reels, les publications de groupe et les groupes viendront avec l'onglet Social.
+
+Deux changements ailleurs dans l'application :
+
+- **Page organisateur :** l'onglet **Passés** est remplacé par **Publications**, les photos et vidéos de l'organisateur. Les photos quittent l'onglet À propos.
+- **Page événement :** les photos s'ouvrent en plein écran. Aucun changement backend n'est nécessaire.
+
+Tant que ces routes ne sont pas livrées, l'application conserve les publications, stories et « à la une » de l'utilisateur **sur l'appareil** (mode aperçu). Elle bascule sur l'API dès que la route 187 répond. Rien ici ne bloque les autres lots de la Phase 4.
+
+La numérotation des routes reprend à **186**.
+
+### Q.1 Formats partagés
+
+```json
+// PublicUser — format compact, utilisé dans les listes, publications et stories
+{ "id": "uuid", "username": "mehdi.lj", "displayName": "Mehdi Louijab", "avatarUrl": "https://… | null", "hasActiveStory": true }
+
+// SocialProfile
+{
+  "id": "uuid",
+  "username": "mehdi.lj",
+  "displayName": "Mehdi Louijab",
+  "avatarUrl": "https://… | null",
+  "bio": "Deep house, live jazz and good rooftops.",
+  "city": "Paris 11e",
+  "counts": { "posts": 18, "followers": 342, "following": 198 },
+  "isMe": true,
+  "isFollowing": false,
+  "followsMe": false,
+  "hasActiveStory": true
+}
+
+// Media
+{
+  "id": "uuid",
+  "type": "image | video",
+  "status": "ready | processing",
+  "url": "https://cdn…/m/uuid.jpg",
+  "thumbnailUrl": "https://cdn…/m/uuid-thumb.jpg",
+  "width": 1080,
+  "height": 1350,
+  "durationSec": 12.4
+}
+
+// Post
+{
+  "id": "uuid",
+  "authorType": "user | organizer",
+  "author": { "id": "uuid", "username": "mehdi.lj", "displayName": "Mehdi Louijab", "avatarUrl": "…" },
+  "media": [ Media ],
+  "caption": "Best night in weeks",
+  "location": { "name": "Studio Neuf", "venueId": "uuid | null", "lat": 48.86, "lng": 2.37 },
+  "eventId": "uuid | null",
+  "createdAt": "ISO"
+}
+
+// Story
+{
+  "id": "uuid",
+  "author": PublicUser,
+  "media": Media,
+  "overlays": [ Overlay ],
+  "eventId": "uuid | null",
+  "createdAt": "ISO",
+  "expiresAt": "ISO",
+  "seen": false,
+  "viewCount": 12
+}
+
+// Overlay — x / y sont le centre de l'élément, de 0 à 1 depuis le coin supérieur gauche du média
+{ "type": "text", "text": "Tonight!", "color": "#FFFFFF", "background": "#5B36F2 | null", "x": 0.5, "y": 0.42, "scale": 1, "rotation": 0 }
+{ "type": "location", "name": "Studio Neuf", "venueId": "uuid | null", "x": 0.5, "y": 0.7 }
+{ "type": "mention", "userId": "uuid", "username": "ines.r", "x": 0.3, "y": 0.2 }
+
+// Highlight (« à la une »)
+{ "id": "uuid", "title": "Jazz", "cover": Media, "storyCount": 6, "createdAt": "ISO" }
+```
+
+Précisions sur les champs :
+
+- **`media` d'une publication :** 1 à 10 éléments, affichés dans l'ordre. Une publication à plusieurs éléments affiche un badge « multiple » dans les grilles.
+- **`Media.durationSec` :** null pour les images.
+- **`Story.viewCount` :** renvoyé uniquement à l'auteur.
+- **Overlays :** l'application les dessine par-dessus le média. Le serveur les stocke tels quels et ne les incruste jamais dans le fichier.
+
+### Q.2 Route 186 — POST `/v1/media` (multipart)
+
+Envoie une photo ou une vidéo avant de la rattacher à une publication ou une story. Une variante avec URL pré-signée, comme le § P.6 de la Phase 2, convient aussi.
+
+| Partie | Type | Remarques |
+| ------ | ---- | --------- |
+| `file` | fichier | `image/jpeg`, `image/png`, `image/heic`, `video/mp4`, `video/quicktime` |
+| `purpose` | texte | `post` ou `story` |
+
+- **Images :** 15 Mo au maximum. Stockées avec le plus grand côté ramené à 2048 px, et la localisation EXIF retirée.
+- **Vidéos :** 150 Mo au maximum, et 60 s pour une publication, 15 s pour une story. Transcodées en MP4 H.264 (1080p au plus) avec une `thumbnailUrl` (première image). La vidéo reste `processing` jusqu'à la fin du transcodage.
+- **Réponse 201 :** `Media`.
+- **Erreurs :** `413 payload_too_large`, `415 unsupported_media_type`, `422 video_too_long`.
+
+Les médias non rattachés sous 24 h sont supprimés (§ M).
+
+### Q.3 Profils sociaux et abonnements entre utilisateurs
+
+- **187** GET `/v1/users/:idOrUsername` → `SocialProfile`. `me` fonctionne comme identifiant. L'application utilise aussi cette route pour détecter que l'API sociale est en service.
+- **188** GET `/v1/users/:id/posts?type=all|photo|video&cursor=&limit=30` → `{ "items": [Post], "nextCursor" }`, du plus récent au plus ancien.
+  - `photo` renvoie les publications qui ne contiennent que des images.
+  - `video` renvoie les publications qui contiennent au moins une vidéo.
+- **189** POST `/v1/users/:id/follow` et **190** DELETE `/v1/users/:id/follow` → `{ "isFollowing": true, "followers": 343 }`. S'abonner à soi-même renvoie `409 conflict`. Idempotent.
+- **191** GET `/v1/users/:id/followers?cursor=&q=` et **192** GET `/v1/users/:id/following?cursor=&q=` → `{ "items": [PublicUser & { "isFollowing": true }], "nextCursor" }`.
+
+Le nom d'utilisateur et la bio sont les champs de profil du § K.1. Modifier le profil continue d'utiliser C.3 de la Phase 2 et les routes 168 et 169.
+
+### Q.4 Publications
+
+- **193** POST `/v1/posts` → **201** `Post`. Corps :
+  ```json
+  { "mediaIds": ["uuid"], "caption": "…", "location": { "name": "Studio Neuf", "venueId": "uuid | null", "lat": 48.86, "lng": 2.37 }, "eventId": "uuid | null" }
+  ```
+  - `mediaIds` : 1 à 10 médias envoyés par l'appelant, utilisés dans l'ordre donné.
+  - `caption` : 2 200 caractères au maximum.
+  - Les `@mentions` et `#tags` sont extraits de la légende et stockés pour plus tard.
+  - Erreurs : `422 media_not_ready` (avec les identifiants), `422 too_many_media`.
+- **194** GET `/v1/posts/:id` → `Post`.
+- **195** PATCH `/v1/posts/:id` `{ "caption"?, "location"? }` → `Post`. Auteur uniquement.
+- **196** DELETE `/v1/posts/:id` → **204**. Auteur ou admin.
+- **197** POST `/v1/posts/:id/report` `{ "reason": "spam | nudity | violence | harassment | other", "note"? }` → **202**.
+
+Les j'aime, commentaires, enregistrements et le fil relèvent de l'onglet Social et sont hors périmètre ici.
+
+### Q.5 Stories
+
+Les stories de profil **partagent la table des stories d'événement** du § P de la Phase 2 : une story est une story d'utilisateur avec un `eventId` facultatif.
+
+- Les routes P.1 à P.4 continuent de fonctionner, comme des vues filtrées sur un événement.
+- P.5 DELETE `/v1/stories/:id` supprime les deux types.
+- Les stories acceptent désormais les vidéos et les overlays, ce que P.1 ne faisait pas.
+
+Routes :
+
+- **198** POST `/v1/stories` → **201** `Story`, avec `expiresAt = createdAt + 24 h`. Corps :
+  ```json
+  { "mediaId": "uuid", "overlays": [ Overlay ], "eventId": "uuid | null" }
+  ```
+  - 20 overlays au maximum.
+  - Avec un `eventId`, la règle de P.1 s'applique : l'utilisateur doit avoir une réservation pour cet événement.
+  - Une photo s'affiche 5 s ; une vidéo s'affiche pendant sa propre durée (15 s au plus).
+- **199** GET `/v1/users/:id/stories` → `{ "items": [Story] }` : stories actives, de la plus ancienne à la plus récente, avec `seen` pour l'appelant.
+- **200** POST `/v1/stories/:id/views` → **204**. Idempotent par spectateur ; les vues de l'auteur lui-même ne sont pas comptées.
+- **201** GET `/v1/stories/:id/viewers?cursor=` → `{ "items": [PublicUser & { "viewedAt": "ISO" }], "nextCursor" }`. Auteur uniquement.
+- **202** GET `/v1/me/stories/archive?cursor=` → les stories de l'appelant, actives et expirées, de la plus récente à la plus ancienne. Sert à créer les « à la une ».
+
+### Q.6 « À la une »
+
+Un « à la une » garde des stories visibles sur le profil après leur expiration.
+
+- **203** GET `/v1/users/:id/highlights` → `{ "items": [Highlight] }`, dans l'ordre choisi par le propriétaire.
+- **204** GET `/v1/highlights/:id` → `{ "highlight": Highlight, "stories": [Story] }`.
+- **205** POST `/v1/highlights` `{ "title": "Jazz", "storyIds": ["uuid"], "coverMediaId": "uuid | null" }` → **201** `Highlight`.
+  - Titre : 30 caractères au maximum.
+  - Stories : 1 à 100, toutes appartenant à l'appelant.
+  - Couverture : par défaut le média de la première story.
+- **206** PATCH `/v1/highlights/:id` `{ "title"?, "addStoryIds"?, "removeStoryIds"?, "coverMediaId"?, "position"? }` → `Highlight`.
+- **207** DELETE `/v1/highlights/:id` → **204**. Les stories restent dans l'archive.
+
+Les stories d'un « à la une » ne sont jamais purgées par la tâche d'expiration ; elles quittent seulement la liste des stories actives.
+
+### Q.7 Publications des organisateurs et des lieux
+
+- **208** GET `/v1/organizers/:id/posts?type=all|photo|video&cursor=` → `{ "items": [Post], "nextCursor" }` avec `authorType: "organizer"`.
+  - **Tant que les organisateurs ne peuvent pas publier**, renvoyer les images et vidéos de la galerie de l'organisateur (§ I de la Phase 2) sous forme de publications à un seul média, de la plus récente à la plus ancienne.
+  - Avec ce repli, le nouvel onglet **Publications** fonctionne avec les données actuelles.
+- **209** GET `/v1/venues/:id/posts` — la même chose pour les lieux. Elle fusionne les médias de lieu du § D.6.
+- **210** POST `/v1/admin/organizers/:id/posts` (même corps que la route 193) et **211** DELETE `/v1/admin/posts/:id` — publication depuis le tableau de bord partenaires. Rôles `admin` et `owner`.
+
+Tant que la route 208 n'est pas livrée, l'application affiche dans l'onglet Publications la galerie qu'elle lit déjà (galerie I de la Phase 2).
+
+### Q.8 Règles
+
+- **Visibilité :** profils, publications et stories actives sont publics en v1 ; les comptes privés sont une question ouverte (§ N).
+- **Données réservées à l'auteur :** `viewCount` et spectateurs d'une story.
+- **Limites de débit :** 30 publications et 100 stories par utilisateur et par jour (`429`).
+- **Modération :** la route 197 enregistre les signalements. Un contenu avec 3 signalements ouverts ou plus est masqué jusqu'à ce qu'un admin l'examine ; la route d'examen admin viendra plus tard.
+- **Suppression de compte (§ K.4) :** retire les publications, stories, « à la une », médias et abonnements de l'utilisateur.
+- **Compteurs :** ils excluent les publications supprimées et les comptes supprimés.
+
+---
+
 ## Liste de vérification (pour l'équipe API)
 
 - [ ] Prérequis du § B planifiés en premier
@@ -1049,4 +1259,5 @@ L'application mobile peut livrer l'interface Carte/Découvrir/Réservations sur 
 - [ ] La disponibilité des places tient compte des blocages, des paiements « maintenant » en attente et des réservations payables sur place
 - [ ] Les tâches de libération et d'expiration sont idempotentes
 - [ ] Les routes publiques acceptent un JWT optionnel (§ A.1)
+- [ ] Stockage des médias, CDN et transcodage vidéo choisis (§ N.13, § Q.2)
 - [ ] Réponses écrites aux questions ouvertes du § N
