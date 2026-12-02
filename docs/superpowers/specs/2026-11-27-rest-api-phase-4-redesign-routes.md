@@ -1,7 +1,7 @@
 # GoSwing — REST API Phase 4 Route Specs (Mobile Redesign)
 
 **Date:** 2026-11-27
-**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211)
+**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211). § R added: venue partners vs organizers, venue owner, where events take place, music per event
 **Status:** Draft — ready to hand to OPTIDEEP
 **Apps:** `goswing` (mobile) and `goswing-admin` (partner dashboard)
 **Complements:** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) and `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -34,6 +34,7 @@ Routes are numbered from **128** so the catalog stays contiguous: 1–7 Phase 1,
 - O. Implementation order
 - P. Mapping to the redesign screens
 - Q. Social profile, posts & stories (addendum 2026-12-02)
+- R. Partners: venues and organizers (addendum 2026-12-02)
 
 ---
 
@@ -997,6 +998,7 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 13. **Media storage and video.** Posts and stories need object storage with a CDN (S3-compatible or similar; the Odoo filestore is not suited to video) and a transcoding step (§ Q.2). Which service do you plan, and is the 60 s / 150 MB video limit OK?
 14. **Private accounts.** We propose public profiles only in v1 (§ Q.8). Do you want an `isPrivate` flag with follow requests now, or later with the Social tab?
 15. **Stories table.** Profile stories share the Phase 2 event-story table with an optional `eventId` (§ Q.5). OK, or do you prefer a separate table?
+16. **Venue partners with several venues.** We propose that one venue partner can own several venues, each with its own venue page, posts and reviews. OK, or is it strictly one venue per venue partner?
 
 ---
 
@@ -1253,6 +1255,51 @@ Until route 208 ships, the app shows the gallery it already reads (Phase 2 I gal
 
 ---
 
+## R. Partners: venues and organizers (addendum 2026-12-02)
+
+GoSwing has **two partner types**. Both are `organizer` records today; this section makes the difference explicit so the app can tell who owns a venue and who hosts an event.
+
+| | Venue partner | Organizer |
+| --- | --- | --- |
+| Owns registered venues | Yes, one or more | No |
+| Hosts events at | Its own venues only | Any registered GoSwing venue, or a venue that isn't on GoSwing |
+| Has a public page | Venue page (§ D) for each venue, with a **Venue** tag | Organizer page (Phase 2 § I), with an **Organizer** tag |
+
+### R.1 EXT — partner type
+
+Add `partnerType` ∈ `venue | organizer` to the organizer shape everywhere it is returned (Phase 2 § I.1, routes 76 and 81 on the admin side, organizer summaries). It is set when the partner account is created and only GoSwing admins can change it.
+
+### R.2 EXT § D.1 — venue owner
+
+- **Owner:** every registered venue belongs to exactly one venue partner. `organizerId` on the venue (§ D.1) is that owner. It is **required** for registered venues (never `null`), and only venue partners can create venues (route 82, `403` for organizers).
+- **Pictures:** return `logoUrl` and `coverImageUrl` on the venue. When the venue has none, fall back on the owner's logo and cover server-side.
+- **Why:** the app takes a venue's picture, follow button, posts and reviews from its owner. Today many venue records come without `organizerId`, so the app guesses from the venue's events. That guess is wrong as soon as a guest organizer hosts there.
+
+### R.3 EXT routes 78–79 — where an event takes place
+
+The host of an event is always its `organizerId`. It owns the venue only when it is a venue partner.
+
+- **Venue partner:** `venueId` is required and must be one of its own venues. Otherwise `422 unprocessable` with `details.reason: "venue_not_owned"`.
+- **Organizer, at a registered venue:** `venueId` of any registered venue. The organizer doesn't own it and can't edit it.
+- **Organizer, at a venue not on GoSwing:** `venueId: null` plus `venueName`, `addressLine1`, `city` and `location { lat, lng }` (all required), and an optional `googlePlaceId`.
+- **Event shape (§ C.2):**
+  - `venue.id` is `null` for a venue not on GoSwing. The app shows those venues without a link and without a venue page.
+  - Add `venue.registered` (boolean) and `hostPartnerType` (`venue | organizer`).
+- **Route 130** (events at a venue) lists every event at the venue, guest organizers' included. Each item carries `organizerId` and `organizerName`.
+
+### R.4 Music per event
+
+The host turns music features on per event: song suggestions, the song vote, both, or neither. This is `musicSettings.musicMode` (§ J.1, written in § L.1 / L.6). Any host can set it, venue partner or organizer.
+
+- **Default:** `suggest`, which is today's behaviour.
+- **The app follows it:**
+  - It reads route 160, else `musicMode` on the event (§ C.2).
+  - It shows **Suggest songs** only for `suggest | both`, and the **Song vote** card and sheet (routes 162–164) only for `vote | both`.
+  - It shows nothing for `none`.
+  - When neither field is sent, it shows suggestions only.
+
+---
+
 ## Review checklist (for the API team)
 
 - [ ] § B prerequisites scheduled first
@@ -1263,3 +1310,4 @@ Until route 208 ships, the app shows the gallery it already reads (Phase 2 I gal
 - [ ] Public routes accept an optional JWT (§ A.1)
 - [ ] Media storage, CDN and video transcoding chosen (§ N.13, § Q.2)
 - [ ] Open questions § N answered in writing
+- [ ] Every registered venue has its owner `organizerId`; event create/update enforces § R.3; `partnerType` returned (§ R.1)

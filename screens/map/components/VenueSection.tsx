@@ -36,8 +36,6 @@ export type VenueInfo = Readonly<{
   distanceKm?: number | null;
   openingHours?: string | null;
   coverImageUrl?: string | null;
-  /** Organizer that runs the venue (its logo is the venue's picture until venues have their own). */
-  organizerId?: string | null;
   toneKey: string;
 }>;
 
@@ -158,9 +156,9 @@ export default function VenueSection({
         : null;
   const googlePhotos = !media.length && g && g.photos.length > 0 && photoHeaders ? fromG(g) : null;
 
-  // Profile picture: the venue's logo (or its organizer's), else its cover.
+  // Profile picture: the venue's logo (or its owner partner's), else its cover.
   const brand = useVenueBrand(
-    venue.registered ? { name: venue.name, venueId: venue.venueId, organizerId: venue.organizerId, coverUrl: details?.coverImageUrl ?? venue.coverImageUrl ?? null } : null,
+    venue.registered ? { name: venue.name, venueId: venue.venueId, organizerId: details?.organizerId ?? null, logoUrl: details?.logoUrl ?? null, coverUrl: details?.coverImageUrl ?? venue.coverImageUrl ?? null } : null,
   );
   const cover = brand.logoUrl ?? details?.coverImageUrl ?? venue.coverImageUrl ?? brand.coverUrl ?? null;
 

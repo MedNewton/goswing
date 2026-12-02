@@ -389,13 +389,15 @@ export default function MapTab(): ReactElement {
       places.find((p) => p.venueId && e.venueId && p.venueId === String(e.venueId)) ??
       places.find((p) => samePlace({ name: e.venue, lat: e.location!.lat, lng: e.location!.lng }, p)) ??
       null;
+    // Organizers can host at venues that aren't on GoSwing: only an event
+    // with a GoSwing venue id (or matching a GoSwing place) is "registered".
+    const venueId = e.venueId ? String(e.venueId) : (match?.source === 'goswing' ? (match.venueId ?? null) : null);
     return {
       name: e.venue,
       kind: match?.kind ?? e.venueType ?? 'bar',
-      registered: true,
-      source: 'goswing',
-      venueId: e.venueId ? String(e.venueId) : (match?.venueId ?? null),
-      organizerId: e.organizerId ?? null,
+      registered: venueId != null,
+      source: venueId != null ? 'goswing' : (match?.source ?? 'osm'),
+      venueId,
       lat: e.location.lat,
       lng: e.location.lng,
       address: match?.address ?? e.city ?? null,
@@ -655,7 +657,6 @@ export default function MapTab(): ReactElement {
                   lng: v.lng,
                   openingHours: v.openingHours ?? null,
                   venueId: v.venueId ?? null,
-                  organizerId: popupEvent.organizerId ?? null,
                 },
               });
             }}

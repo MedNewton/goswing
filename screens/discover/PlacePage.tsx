@@ -39,6 +39,7 @@ import { DetailCover, KindChip, RatingSummary, ReviewItem, RingAvatar, StatsLine
 import { EventDateRow } from './components/EventCards';
 import WriteReviewSheet from './components/WriteReviewSheet';
 import VenueAbout from './components/VenueAbout';
+import { venueOwnerFromEvents } from '@/lib/venueBrand';
 import { openDirections, placeSeedFromVenue, plainText, shareText, venueTypeLabel } from './lib/places';
 import { googlePhotoUrl, useGooglePlace } from '@/lib/api/webPlaces';
 import { GoogleAttribution, GooglePhotoStrip } from '@/components/places/GoogleParts';
@@ -117,13 +118,10 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       setSimilar(sim.status === 'fulfilled' ? sim.value : []);
       setVisits(el.status === 'fulfilled' ? el.value : null);
       let r = rev.status === 'fulfilled' ? rev.value : null;
-      // Organizer that runs the venue: venue record, else the event we came
-      // from, else any event held at this venue.
-      const name = (loaded?.name ?? place.name).trim().toLowerCase();
-      const fromEvents = eventsRef.current.find(
-        (e) => e.organizerId && ((venueId && e.venueId === venueId) || e.venue.trim().toLowerCase() === name),
-      )?.organizerId;
-      const organizerId = loaded?.organizerId ?? place.organizerId ?? fromEvents ?? null;
+      // The venue partner that owns the venue: the venue record says so.
+      // Organizers can host here without owning it, so an event's organizer
+      // only counts while it is the single host of every event at this venue.
+      const organizerId = loaded?.organizerId ?? place.organizerId ?? venueOwnerFromEvents(eventsRef.current, venueId, loaded?.name ?? place.name);
       if (organizerId) {
         setVenue((cur) => ({ ...cur, organizerId }));
         const [o2, orgRev] = await Promise.allSettled([getOrganizerById(organizerId), r ? Promise.resolve(null) : getOrganizerReviews(organizerId)]);

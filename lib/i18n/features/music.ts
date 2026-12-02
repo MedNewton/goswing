@@ -1,0 +1,43 @@
+// Strings for event music: suggestions and song votes (spec § J).
+const music = {
+  en: {
+    'music.vote.title': 'Song vote',
+    'music.vote.body': 'Vote for the next tracks while the event is on.',
+    'music.vote.open': 'Vote now',
+    'music.vote.notStarted': 'Voting opens when the event starts.',
+    'music.vote.noList': 'No vote is open right now. Check back during the event.',
+    'music.vote.lockedHint': 'Book a ticket, or scan the venue’s QR code at the event, to vote.',
+    'music.vote.left_one': '{{count}} vote left',
+    'music.vote.left_other': '{{count}} votes left',
+    'music.vote.noVotesLeft': 'You’ve used all your votes.',
+    'music.vote.closed': 'This vote is closed.',
+    'music.vote.locked': 'Voting is locked for you. Book a ticket or scan the venue’s QR code.',
+    'music.vote.failed': 'Couldn’t save your vote. Try again.',
+    'music.vote.emptyTitle': 'No tracks yet',
+    'music.vote.emptyBody': 'The DJ hasn’t added tracks to vote on. Check back soon.',
+    'music.vote.vote': 'Vote for {{title}}',
+    'music.vote.unvote': 'Remove your vote for {{title}}',
+    'music.suggest.closed': 'Song suggestions are closed.',
+  },
+  fr: {
+    'music.vote.title': 'Vote des morceaux',
+    'music.vote.body': 'Vote pour les prochains morceaux pendant l’événement.',
+    'music.vote.open': 'Voter',
+    'music.vote.notStarted': 'Le vote ouvre au début de l’événement.',
+    'music.vote.noList': 'Aucun vote ouvert pour le moment. Reviens pendant l’événement.',
+    'music.vote.lockedHint': 'Réserve un billet, ou scanne le QR code du lieu sur place, pour voter.',
+    'music.vote.left_one': '{{count}} vote restant',
+    'music.vote.left_other': '{{count}} votes restants',
+    'music.vote.noVotesLeft': 'Tu as utilisé tous tes votes.',
+    'music.vote.closed': 'Ce vote est terminé.',
+    'music.vote.locked': 'Le vote est verrouillé. Réserve un billet ou scanne le QR code du lieu.',
+    'music.vote.failed': 'Impossible d’enregistrer ton vote. Réessaie.',
+    'music.vote.emptyTitle': 'Pas encore de morceaux',
+    'music.vote.emptyBody': 'Le DJ n’a pas encore ajouté de morceaux au vote. Reviens bientôt.',
+    'music.vote.vote': 'Voter pour {{title}}',
+    'music.vote.unvote': 'Retirer ton vote pour {{title}}',
+    'music.suggest.closed': 'Les propositions de morceaux sont fermées.',
+  },
+} as const;
+
+export default music;

@@ -1,7 +1,7 @@
 # GoSwing — Spécifications des routes REST API, Phase 4 (refonte mobile)
 
 **Date :** 2026-11-27
-**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211)
+**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211). Ajout du § R : partenaires lieu et organisateurs, propriétaire du lieu, lieu des événements, musique par événement
 **Statut :** Brouillon — prêt à transmettre à OPTIDEEP
 **Applications :** `goswing` (mobile) et `goswing-admin` (tableau de bord partenaires)
 **Complète :** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) et `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -34,6 +34,7 @@ Les routes sont numérotées à partir de **128** pour garder un catalogue conti
 - O. Ordre de mise en œuvre
 - P. Correspondance avec les écrans de la refonte
 - Q. Profil social, publications et stories (avenant du 2026-12-02)
+- R. Partenaires : lieux et organisateurs (avenant du 2026-12-02)
 
 ---
 
@@ -997,6 +998,7 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 13. **Stockage des médias et vidéo.** Les publications et stories demandent un stockage objet avec CDN (compatible S3 ou équivalent ; le filestore Odoo n'est pas adapté à la vidéo) et une étape de transcodage (§ Q.2). Quel service prévoyez-vous, et la limite vidéo de 60 s / 150 Mo vous convient-elle ?
 14. **Comptes privés.** Nous proposons des profils uniquement publics en v1 (§ Q.8). Voulez-vous un indicateur `isPrivate` avec demandes d'abonnement dès maintenant, ou plus tard avec l'onglet Social ?
 15. **Table des stories.** Les stories de profil partagent la table des stories d'événement de la Phase 2, avec un `eventId` facultatif (§ Q.5). D'accord, ou préférez-vous une table séparée ?
+16. **Partenaires lieu avec plusieurs lieux.** Nous proposons qu'un partenaire lieu puisse posséder plusieurs lieux, chacun avec sa page, ses publications et ses avis. D'accord, ou strictement un lieu par partenaire lieu ?
 
 ---
 
@@ -1253,6 +1255,51 @@ Tant que la route 208 n'est pas livrée, l'application affiche dans l'onglet Pub
 
 ---
 
+## R. Partenaires : lieux et organisateurs (avenant du 2026-12-02)
+
+GoSwing a **deux types de partenaires**. Les deux sont aujourd'hui des enregistrements `organizer` ; cette section rend la différence explicite pour que l'application sache à qui appartient un lieu et qui organise un événement.
+
+| | Partenaire lieu | Organisateur |
+| --- | --- | --- |
+| Possède des lieux enregistrés | Oui, un ou plusieurs | Non |
+| Organise des événements | Uniquement dans ses propres lieux | Dans n'importe quel lieu enregistré sur GoSwing, ou dans un lieu absent de GoSwing |
+| Page publique | Page lieu (§ D) pour chaque lieu, avec l'étiquette **Lieu** | Page organisateur (Phase 2 § I), avec l'étiquette **Organisateur** |
+
+### R.1 EXT — type de partenaire
+
+Ajouter `partnerType` ∈ `venue | organizer` à la forme organisateur partout où elle est renvoyée (Phase 2 § I.1, routes 76 et 81 côté admin, résumés d'organisateur). Il est fixé à la création du compte partenaire, et seuls les admins GoSwing peuvent le modifier.
+
+### R.2 EXT § D.1 — propriétaire du lieu
+
+- **Propriétaire :** chaque lieu enregistré appartient à un seul partenaire lieu. Le champ `organizerId` du lieu (§ D.1) désigne ce propriétaire. Il est **obligatoire** pour les lieux enregistrés (jamais `null`), et seuls les partenaires lieu peuvent créer des lieux (route 82, `403` pour un organisateur).
+- **Images :** renvoyer `logoUrl` et `coverImageUrl` sur le lieu. Si le lieu n'en a pas, utiliser côté serveur le logo et la couverture du propriétaire.
+- **Pourquoi :** l'application prend l'image d'un lieu, son bouton Suivre, ses publications et ses avis chez son propriétaire. Aujourd'hui beaucoup de lieux arrivent sans `organizerId`, et l'application le devine à partir des événements du lieu. Cette supposition est fausse dès qu'un organisateur invité y organise un événement.
+
+### R.3 EXT routes 78–79 — lieu de l'événement
+
+L'organisateur d'un événement est toujours son `organizerId`. Il ne possède le lieu que s'il est un partenaire lieu.
+
+- **Partenaire lieu :** `venueId` est obligatoire et doit être l'un de ses lieux. Sinon `422 unprocessable` avec `details.reason: "venue_not_owned"`.
+- **Organisateur, dans un lieu enregistré :** `venueId` de n'importe quel lieu enregistré. L'organisateur ne le possède pas et ne peut pas le modifier.
+- **Organisateur, dans un lieu absent de GoSwing :** `venueId: null` avec `venueName`, `addressLine1`, `city` et `location { lat, lng }` (tous obligatoires), et un `googlePlaceId` facultatif.
+- **Forme de l'événement (§ C.2) :**
+  - `venue.id` vaut `null` pour un lieu absent de GoSwing. L'application affiche ces lieux sans lien et sans page lieu.
+  - Ajouter `venue.registered` (booléen) et `hostPartnerType` (`venue | organizer`).
+- **Route 130** (événements d'un lieu) liste tous les événements du lieu, y compris ceux des organisateurs invités. Chaque élément porte `organizerId` et `organizerName`.
+
+### R.4 Musique par événement
+
+L'organisateur active les fonctions musicales par événement : propositions de morceaux, vote des morceaux, les deux, ou aucune. C'est `musicSettings.musicMode` (§ J.1, écrit au § L.1 / L.6). Tout organisateur peut le régler, partenaire lieu ou organisateur.
+
+- **Valeur par défaut :** `suggest`, qui correspond au comportement actuel.
+- **L'application le respecte :**
+  - Elle lit la route 160, sinon `musicMode` sur l'événement (§ C.2).
+  - Elle n'affiche **Proposer des morceaux** que pour `suggest | both`, et la carte et la fiche **Vote des morceaux** (routes 162–164) que pour `vote | both`.
+  - Elle n'affiche rien pour `none`.
+  - Si aucun des deux champs n'est envoyé, elle n'affiche que les propositions.
+
+---
+
 ## Liste de vérification (pour l'équipe API)
 
 - [ ] Prérequis du § B planifiés en premier
@@ -1263,3 +1310,4 @@ Tant que la route 208 n'est pas livrée, l'application affiche dans l'onglet Pub
 - [ ] Les routes publiques acceptent un JWT optionnel (§ A.1)
 - [ ] Stockage des médias, CDN et transcodage vidéo choisis (§ N.13, § Q.2)
 - [ ] Réponses écrites aux questions ouvertes du § N
+- [ ] Chaque lieu enregistré a son propriétaire `organizerId` ; la création / modification d'événement applique le § R.3 ; `partnerType` renvoyé (§ R.1)

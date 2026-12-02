@@ -75,7 +75,6 @@ export function placeSeedFromEvent(ev: Event, address?: string | null): PlaceSee
     name: ev.venue,
     source: 'goswing',
     category: ev.venueType ?? null,
-    organizerId: ev.organizerId ?? null,
     address: address ?? ev.city ?? null,
     lat: ev.location?.lat ?? null,
     lng: ev.location?.lng ?? null,

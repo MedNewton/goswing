@@ -10,9 +10,10 @@ import discoverStrings from './features/discover';
 import bookingsStrings from './features/bookings';
 import profileStrings from './features/profile';
 import socialStrings from './features/social';
+import musicStrings from './features/music';
 
 // Each redesign area keeps its strings in its own file (lib/i18n/features/*).
-const features = [gs, mapStrings, discoverStrings, bookingsStrings, profileStrings, socialStrings];
+const features = [gs, mapStrings, discoverStrings, bookingsStrings, profileStrings, socialStrings, musicStrings];
 const merge = (lang: 'en' | 'fr', base: Record<string, string>): Record<string, string> =>
   Object.assign({}, base, ...features.map((f) => f[lang]));
 
