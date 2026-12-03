@@ -1,14 +1,14 @@
 // lib/api/venues.ts
 // GoSwing venues ("places") for the Discover tab and the place page.
 //
-// Available today: the public venue routes (Phase 3) —
-//   GET /v1/public/venues?city&venueType&search
-//   GET /v1/public/venues/:id
-//   GET /v1/public/venues/:id/events
-//   GET /v1/public/venues/:id/similar
-// They ignore the user's JWT for now (Phase 4 § A.1 makes them fill
-// `isFollowing`). Every Phase 4 field (rating, price level, hours, open status,
-// amenities…) is OPTIONAL here: the UI shows it only when the server sends it.
+// Phase 4 venue routes (live) — they carry covers, logos and `isFollowing`:
+//   GET /v1/venues?city&q&limit&cursor   (route 128)
+//   GET /v1/venues/:id                   (route 129)
+//   GET /v1/venues/:id/events            (route 130)
+//   GET /v1/venues/:id/similar           (route 131)
+// Each falls back to the Phase 3 public route (/v1/public/venues…, no images)
+// when it fails, e.g. signed out. Every § D.1 field (rating, price level,
+// hours, open status, amenities…) is OPTIONAL: the UI shows it only when sent.
 //
 // Phase 4 routes (not live yet; 404/501 → "not available"):
 //   GET  /v1/venues/:id/reviews           (route 157)
@@ -192,29 +192,90 @@ function mapVenueEvent(r: Raw): VenueEvent {
 // Routes available today
 // ---------------------------------------------------------------------------
 
+// Phase 4 routes 128–131 first: they carry covers, logos and the § D.1 fields.
+// The Phase 3 public routes are the fallback when a Phase 4 route fails.
+
+const keyOf = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+
+/** Route 128, every page. Server ignores `q`/`venueTypes[]` today, so they are also applied here. */
+async function listVenuesP4(params: { city?: string | null; venueType?: string; search?: string }): Promise<ReadonlyArray<Venue>> {
+  const call = getBoundApiCall();
+  const out: Venue[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 10; page += 1) {
+    const raw = await call<Raw>('/v1/venues', {
+      query: { city: params.city || undefined, q: params.search, 'venueTypes[]': params.venueType, limit: 100, cursor },
+    });
+    out.push(...listOf(raw).map(mapVenue));
+    cursor = raw?.hasMore ? (str(raw.nextCursor) ?? undefined) : undefined;
+    if (!cursor) break;
+  }
+  const q = params.search ? keyOf(params.search.trim()) : '';
+  return out.filter(
+    (v) => v.id && v.name && (!params.venueType || v.venueType === params.venueType) && (!q || keyOf(`${v.name} ${v.area ?? ''}`).includes(q)),
+  );
+}
+
 export async function listVenues(params: { city?: string | null; venueType?: string; search?: string } = {}): Promise<ReadonlyArray<Venue>> {
-  const raw = await getBoundApiCall()<unknown>('/v1/public/venues', {
-    query: { city: params.city || undefined, venueType: params.venueType, search: params.search },
+  try {
+    return await listVenuesP4(params);
+  } catch {
+    const raw = await getBoundApiCall()<unknown>('/v1/public/venues', {
+      query: { city: params.city || undefined, venueType: params.venueType, search: params.search },
+    });
+    return listOf(raw).map(mapVenue).filter((v) => v.id && v.name);
+  }
+}
+
+/** Every venue from route 128, cached briefly — fills covers/logos on Phase 3 rows. */
+let brandCache: { at: number; byId: Promise<ReadonlyMap<string, Venue>> } | null = null;
+function venuesById(): Promise<ReadonlyMap<string, Venue>> {
+  if (!brandCache || Date.now() - brandCache.at > 5 * 60_000) {
+    const byId = listVenuesP4({}).then((vs) => new Map(vs.map((v) => [v.id, v])), () => new Map<string, Venue>());
+    brandCache = { at: Date.now(), byId };
+  }
+  return brandCache.byId;
+}
+
+async function withImages(vs: ReadonlyArray<Venue>): Promise<ReadonlyArray<Venue>> {
+  if (vs.every((v) => v.coverImageUrl && v.logoUrl)) return vs;
+  const byId = await venuesById();
+  return vs.map((v) => {
+    const full = byId.get(v.id);
+    return full ? { ...v, coverImageUrl: v.coverImageUrl ?? full.coverImageUrl, logoUrl: v.logoUrl ?? full.logoUrl ?? null } : v;
   });
-  return listOf(raw).map(mapVenue).filter((v) => v.id && v.name);
 }
 
 export async function getVenue(id: string): Promise<Venue> {
-  const raw = await getBoundApiCall()<Raw>(`/v1/public/venues/${encodeURIComponent(id)}`);
+  const path = encodeURIComponent(id);
+  try {
+    const raw = await getBoundApiCall()<Raw>(`/v1/venues/${path}`);
+    const v = mapVenue((raw && typeof raw === 'object' && 'venue' in raw ? (raw.venue as Raw) : raw) ?? {});
+    if (v.id) return v;
+  } catch {
+    // fall back to the public route
+  }
+  const raw = await getBoundApiCall()<Raw>(`/v1/public/venues/${path}`);
   const body = (raw && typeof raw === 'object' && 'venue' in raw ? (raw.venue as Raw) : raw) ?? {};
-  return mapVenue(body);
+  return (await withImages([mapVenue(body)]))[0];
 }
 
 export async function getVenueEvents(id: string): Promise<ReadonlyArray<VenueEvent>> {
-  const raw = await getBoundApiCall()<unknown>(`/v1/public/venues/${encodeURIComponent(id)}/events`);
+  const path = encodeURIComponent(id);
+  const raw = await getBoundApiCall()<unknown>(`/v1/venues/${path}/events`).catch(() =>
+    getBoundApiCall()<unknown>(`/v1/public/venues/${path}/events`),
+  );
   return listOf(raw).map(mapVenueEvent).filter((e) => e.id);
 }
 
 export async function getSimilarVenues(id: string, origin?: { lat: number; lng: number } | null): Promise<ReadonlyArray<Venue>> {
-  const raw = await getBoundApiCall()<unknown>(`/v1/public/venues/${encodeURIComponent(id)}/similar`, {
-    query: { limit: 6, lat: origin?.lat, lng: origin?.lng },
-  });
-  return listOf(raw).map(mapVenue).filter((v) => v.id && v.id !== id);
+  const path = encodeURIComponent(id);
+  const query = { limit: 6, lat: origin?.lat, lng: origin?.lng };
+  const keep = (raw: unknown): Venue[] => listOf(raw).map(mapVenue).filter((v) => v.id && v.id !== id);
+  // Route 131 can 500 or come back empty while the public route has matches.
+  const p4 = await getBoundApiCall()<unknown>(`/v1/venues/${path}/similar`, { query }).then(keep, () => [] as Venue[]);
+  if (p4.length > 0) return withImages(p4);
+  return withImages(keep(await getBoundApiCall()<unknown>(`/v1/public/venues/${path}/similar`, { query })));
 }
 
 // ---------------------------------------------------------------------------

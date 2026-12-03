@@ -6,7 +6,7 @@
 //    and nearby bars/restaurants/clubs from OpenStreetMap that are not on
 //    GoSwing yet.
 import type { LucideIcon } from 'lucide-react-native';
-import { Beer, Coffee, Martini, Mic, Music, Sparkles, Tent, Utensils, Wine } from 'lucide-react-native';
+import { Beer, Coffee, MapPin, Martini, Mic, Music, Sparkles, Tent, Utensils, Wine } from 'lucide-react-native';
 
 import type { Event } from '@/types/domain';
 import type { PlaceSeed, PlaceSource } from '@/navigation/routes';
@@ -95,6 +95,7 @@ export function placeSeed(p: MapPlace): PlaceSeed {
 /** Lucide icon for a place category. */
 export function placeIcon(kind: string): LucideIcon {
   const s = strip(kind);
+  if (!s) return MapPin; // GoSwing venue without a venue type
   if (/cabaret/.test(s)) return Sparkles;
   if (/club|disco|boite/.test(s)) return Music;
   if (/pub|tavern|beer/.test(s)) return Beer;

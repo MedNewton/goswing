@@ -50,7 +50,8 @@ function venueToPlace(v: ApiVenue): MapPlace | null {
   const lat = v.location?.lat ?? v.lat;
   const lng = v.location?.lng ?? v.lng;
   if (typeof lat !== 'number' || typeof lng !== 'number' || !v.name) return null;
-  const kind = v.venueType ?? 'bar';
+  // No venue type (e.g. a park or a monument): no type label, a neutral pin.
+  const kind = v.venueType ?? '';
   return {
     id: `venue-${v.id}`,
     venueId: String(v.id),
@@ -66,17 +67,28 @@ function venueToPlace(v: ApiVenue): MapPlace | null {
   };
 }
 
+type ApiPage<T> = Readonly<{ items?: ReadonlyArray<T> | null; nextCursor?: string | null; hasMore?: boolean | null }>;
+
 /**
- * GoSwing venues around a point. Uses Phase 4 route 128 (`/v1/venues`, pin
- * view) when available, else the public Phase 3 list for the city.
+ * GoSwing venues around a point. Uses Phase 4 route 128 (`/v1/venues`) when
+ * available, else the public Phase 3 list for the city. The full view, not
+ * `view=pin`: the pin view has no cover, and search results show the cover.
  */
 export async function fetchMapVenues(params: Readonly<{ lat: number; lng: number; city?: string | null }>): Promise<ReadonlyArray<MapPlace>> {
   const call = getBoundApiCall();
-  const p4 = await optional(() =>
-    call<ApiList<ApiVenue>>('/v1/venues', {
-      query: { lat: params.lat, lng: params.lng, radiusKm: 10, view: 'pin', limit: 300 },
-    }),
-  ).catch(() => null);
+  const p4 = await optional(async () => {
+    const all: ApiVenue[] = [];
+    let cursor: string | undefined;
+    for (let page = 0; page < 5; page += 1) {
+      const res = await call<ApiPage<ApiVenue>>('/v1/venues', {
+        query: { lat: params.lat, lng: params.lng, radiusKm: 10, limit: 100, cursor },
+      });
+      all.push(...listOf(res));
+      cursor = res?.hasMore ? (res.nextCursor ?? undefined) : undefined;
+      if (!cursor) break;
+    }
+    return all;
+  }).catch(() => null);
   let raw = listOf(p4);
   if (!p4) {
     const city = params.city?.replace(/\s+\d+(e|er)?$/i, '').trim();
