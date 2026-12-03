@@ -37,6 +37,8 @@ export type ApiEvent = Readonly<{
   countryCode?: string | null;
   category?: string | null;
   categories?: ReadonlyArray<string> | null;
+  /** Event type labels ("Concert", "Festival"); used when `categories` is empty. */
+  tags?: ReadonlyArray<string> | null;
   access?: ReadonlyArray<string> | null;
   musicStyles?: ReadonlyArray<string> | null;
   partyTypes?: ReadonlyArray<string> | null;

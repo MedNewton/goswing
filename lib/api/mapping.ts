@@ -93,7 +93,7 @@ export function mapApiEventToUiEvent(e: ApiEvent): Event {
     city: e.city == null ? undefined : asString(e.city),
     countryCode: e.countryCode == null ? undefined : asString(e.countryCode),
     category: e.category == null ? null : asString(e.category),
-    categories: asArray(e.categories).map((s) => asString(s)),
+    categories: (asArray(e.categories).length > 0 ? asArray(e.categories) : asArray(e.tags)).map((s) => asString(s)),
     access: mapAccessList(e.access),
     musicStyles: asArray(e.musicStyles).map((s) => asString(s)),
     partyTypes: asArray(e.partyTypes).map((s) => asString(s)),
