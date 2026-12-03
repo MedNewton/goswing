@@ -263,21 +263,22 @@ export async function postVenueReview(
   await getBoundApiCall()<unknown>(`/v1/venues/${encodeURIComponent(id)}/reviews`, { method: 'POST', body });
 }
 
-/** Routes 133–134. Returns the new state from the server. */
-export async function setVenueFollow(
-  id: string,
-  follow: boolean,
-  notifyNewEvents?: boolean,
-): Promise<{ isFollowing: boolean; followerCount: number | null; notifyNewEvents?: boolean }> {
-  const raw = await getBoundApiCall()<Raw>(`/v1/me/followed-venues/${encodeURIComponent(id)}`, {
-    method: follow ? 'PUT' : 'DELETE',
-    body: follow && notifyNewEvents !== undefined ? { notifyNewEvents } : undefined,
-  });
+/** Routes 133–134 — follow or unfollow. Following does not turn on alerts. */
+export async function setVenueFollow(id: string, follow: boolean): Promise<{ isFollowing: boolean; followerCount: number | null }> {
+  const raw = await getBoundApiCall()<Raw>(`/v1/me/followed-venues/${encodeURIComponent(id)}`, { method: follow ? 'PUT' : 'DELETE' });
   return {
     isFollowing: typeof raw?.isFollowing === 'boolean' ? raw.isFollowing : follow,
     followerCount: num(raw?.followerCount),
-    notifyNewEvents: typeof raw?.notifyNewEvents === 'boolean' ? raw.notifyNewEvents : undefined,
   };
+}
+
+/**
+ * Routes 213–214 — the bell: a push for each new event at the venue.
+ * Separate from following (spec § D.7): either can be on without the other.
+ */
+export async function setVenueAlerts(id: string, on: boolean): Promise<boolean> {
+  const raw = await getBoundApiCall()<Raw>(`/v1/me/venue-alerts/${encodeURIComponent(id)}`, { method: on ? 'PUT' : 'DELETE' });
+  return typeof raw?.notifyNewEvents === 'boolean' ? raw.notifyNewEvents : on;
 }
 
 // ---------------------------------------------------------------------------

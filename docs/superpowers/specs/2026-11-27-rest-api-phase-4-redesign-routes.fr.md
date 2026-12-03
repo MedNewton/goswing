@@ -1,7 +1,7 @@
 # GoSwing — Spécifications des routes REST API, Phase 4 (refonte mobile)
 
 **Date :** 2026-11-27
-**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211). Ajout du § R : partenaires lieu et organisateurs, propriétaire du lieu, lieu des événements, musique par événement. 2026-12-03 — ajout du § D.8 : heures d'affluence calculées à partir des visites GoSwing (route 212)
+**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211). Ajout du § R : partenaires lieu et organisateurs, propriétaire du lieu, lieu des événements, musique par événement. 2026-12-03 — ajout du § D.8 : heures d'affluence calculées à partir des visites GoSwing (route 212). 2026-12-04 — § D.7 : alertes de lieu (la cloche) séparées du suivi (routes 213–214)
 **Statut :** Brouillon — prêt à transmettre à OPTIDEEP
 **Applications :** `goswing` (mobile) et `goswing-admin` (tableau de bord partenaires)
 **Complète :** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) et `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -292,15 +292,25 @@ Onglet « À venir » de la page lieu. Paramètres `from` (défaut : maintenant)
 
 Photos et vidéos de la fiche et de la page lieu. Même forme d'élément qu'au § C.4. Source : la galerie de l'organisateur du lieu (routes 68–70) plus les éléments de galerie des événements passés dans ce lieu, du plus récent au plus ancien. Pagination par curseur.
 
-### D.7 Routes 133–135 — suivre un lieu
+### D.7 Routes 133–135 et 213–214 — suivre un lieu et alertes de nouveaux événements
 
-- **133** PUT `/v1/me/followed-venues/:venueId` → `{ "venueId", "isFollowing": true, "followerCount", "notifyNewEvents": true }`. Corps optionnel `{ "notifyNewEvents": bool }` (l'icône cloche de la page lieu).
+**Suivre et alertes sont séparés** (changé le 2026-12-04). Le bouton **Suivre** et la **cloche** de la page lieu sont deux réglages indépendants. Suivre n'active jamais les alertes, et activer les alertes ne fait jamais suivre. Ne plus suivre garde les alertes telles quelles, et inversement.
+
+- **133** PUT `/v1/me/followed-venues/:venueId` → `{ "venueId", "isFollowing": true, "followerCount" }`. Pas de corps. Ne change pas `notifyNewEvents`.
 - **134** DELETE `/v1/me/followed-venues/:venueId` → `{ "venueId", "isFollowing": false, "followerCount" }`.
 - **135** GET `/v1/me/followed-venues` → liste par curseur de `Venue` (champs de `view=pin` + `coverImageUrl`).
 
 Idempotentes comme les routes de suivi d'organisateur (J.1–J.3). Si OPTIDEEP préfère implémenter le suivi d'un lieu comme le suivi de son organisateur, le contrat ci-dessus reste valable (§ N.6).
 
-Aussi **EXT** suivi d'organisateur (route J.1) : accepter `{ "notifyNewEvents": bool }` et le renvoyer.
+**Alertes (la cloche) :**
+- **213** PUT `/v1/me/venue-alerts/:venueId` → `{ "venueId", "notifyNewEvents": true }`. Pas de corps.
+- **214** DELETE `/v1/me/venue-alerts/:venueId` → `{ "venueId", "notifyNewEvents": false }`.
+- **Effet :** quand un événement est publié dans ce lieu (quel que soit l'hôte, § R.3), envoyer à l'utilisateur une notification « Nouvel événement à {lieu} : {titre} », une fois par événement. Rien n'est envoyé aux utilisateurs qui ont coupé les notifications d'événements dans leurs réglages.
+- **Lecture :** la route 129 renvoie `notifyNewEvents` (booléen) pour l'utilisateur connecté, à côté de `isFollowing`. Les deux sont indépendants.
+- **Idempotent :** deux PUT ou deux DELETE de suite ne posent pas de problème. Lieu inconnu → `404`.
+- **Non connecté :** `401`. L'app demande de se connecter.
+
+Aussi **EXT** suivi d'organisateur (route J.1) : accepter `{ "notifyNewEvents": bool }` et le renvoyer. (Utilisé seulement par la page organisateur ; la page lieu utilise 213–214.)
 
 ### D.8 Route 212 — GET `/v1/venues/:id/popular-times` (ajout du 2026-12-03)
 
@@ -1070,7 +1080,7 @@ L'application mobile peut livrer l'interface Carte/Découvrir/Réservations sur 
 | Découvrir — rangées de lieux | 136, 128 |
 | Découvrir — rangées d'artistes | 137, 138, 142/143 |
 | **Page événement** | 2, 3, 119 (galerie, ouverte en plein écran), 141 (line-up), 158 (avis), 5, 6, 160–167 (musique), Phase 2 K (favori) |
-| **Page lieu** | 129–135, 157, 155, 212 (heures d'affluence) |
+| **Page lieu** | 129–135, 157, 155, 212 (heures d'affluence), 213–214 (cloche) |
 | **Page organisateur** | Phase 2 I.1–I.5 (+ résumé des avis), 156 ; onglet **Publications** 208 (aujourd'hui : galerie I de la Phase 2) |
 | **Page artiste** | 139, 140, 142–144 |
 | **Paiement** | 145–148, 149, Phase 2 L.1 (+ § G.4), Phase 2 F (cartes enregistrées) |

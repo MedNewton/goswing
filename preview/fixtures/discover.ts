@@ -25,7 +25,7 @@ const VENUES: V[] = [
     freeAccess: false, freeForLadies: false, organizerId: 'org-cb', area: 'Bastille', priceLevel: 2, phone: '+33 1 47 00 12 88',
     websiteUrl: 'https://caveaubleu.fr', amenities: ['live_music', 'card_payment', 'cocktails', 'seating'],
     openingHours: H('18:00', '02:00'), openNow: true, closesAt: inHours(3), rating: { average: 4.8, count: 412 }, followerCount: 3100,
-    eventsThisMonth: 14, musicStyles: ['Jazz'], isFollowing: true, notifyNewEvents: true,
+    eventsThisMonth: 14, musicStyles: ['Jazz'], isFollowing: false, notifyNewEvents: false,
   },
   {
     id: 'v-toit', name: 'Toit Rouge', venueType: 'rooftop', addressLine1: '3 boulevard Voltaire', city: 'Paris', lat: 48.8589, lng: 2.3801,
@@ -186,7 +186,9 @@ export const discoverHandlers: MockHandler[] = [
         : { summary: { average: 0, count: 0, breakdown: {} }, items: [], nextCursor: null, hasMore: false },
   },
   { method: 'POST', path: /^\/v1\/venues\/([^/]+)\/reviews$/, handle: (r) => ({ status: 201, json: { id: 'rv-new', ...(r.body as object) } }) },
-  { method: 'PUT', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: true, followerCount: 3101, notifyNewEvents: (r.body as { notifyNewEvents?: boolean } | undefined)?.notifyNewEvents ?? true }) },
+  { method: 'PUT', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: true, followerCount: 3101 }) },
+  { method: 'PUT', path: /^\/v1\/me\/venue-alerts\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], notifyNewEvents: true }) },
+  { method: 'DELETE', path: /^\/v1\/me\/venue-alerts\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], notifyNewEvents: false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: false, followerCount: 3099 }) },
   {
     method: 'GET',
