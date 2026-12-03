@@ -139,7 +139,7 @@ Add these fields to the event object everywhere it is returned:
   "isFree": false,
   "payAtVenueEnabled": true,
   "maxTicketsPerOrder": 10,
-  "venue": {
+  "venueInfo": {
     "id": "uuid",
     "name": "Studio Neuf",
     "addressLine1": "9 rue Oberkampf",
@@ -158,7 +158,7 @@ Add these fields to the event object everywhere it is returned:
 - `doorsOpenAt`, `lastEntryAt` nullable. `lastEntryAt` also drives the pay-at-venue release (§ G.6).
 - `minAge` nullable int (`null` = all ages).
 - `fromPriceCents` = lowest **effective** price across tiers currently on sale (sale price if set, else price). `fromRegularPriceCents` = that tier's regular price **only when it is discounted**, else `null` (lets the card show ~~15 €~~ 13 €). Replaces the string `priceLabel` for new UI (keep `priceLabel` for old builds).
-- `venue` object replaces the loose `venue` / `venueId` / `location` fields for new builds (keep the old ones too).
+- The venue object is named `venueInfo` (as shipped), so the old `venue` string, `venueId` and `location` fields stay unchanged for old builds.
 - `lineupPreview` = up to 3 artists, headliners first (§ F).
 - `musicMode` from the event's music settings (§ J.1).
 - `isSaved` reflects favorites server-side (today `favorite` is always `false` and the app overlays `/favorites/ids`).
