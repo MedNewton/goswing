@@ -139,7 +139,7 @@ Ajouter ces champs à l'objet événement partout où il est renvoyé :
   "isFree": false,
   "payAtVenueEnabled": true,
   "maxTicketsPerOrder": 10,
-  "venue": {
+  "venueInfo": {
     "id": "uuid",
     "name": "Studio Neuf",
     "addressLine1": "9 rue Oberkampf",
@@ -158,7 +158,7 @@ Ajouter ces champs à l'objet événement partout où il est renvoyé :
 - `doorsOpenAt`, `lastEntryAt` peuvent être null. `lastEntryAt` pilote aussi la libération des places en paiement sur place (§ G.6).
 - `minAge` : entier ou null (`null` = tout public).
 - `fromPriceCents` = prix **effectif** le plus bas parmi les tarifs en vente (prix promo s'il existe, sinon prix normal). `fromRegularPriceCents` = prix normal de ce tarif **uniquement s'il est remisé**, sinon `null` (permet à la carte d'afficher ~~15 €~~ 13 €). Remplace la chaîne `priceLabel` pour la nouvelle interface (garder `priceLabel` pour les anciennes versions).
-- L'objet `venue` remplace les champs séparés `venue` / `venueId` / `location` pour les nouvelles versions (garder aussi les anciens).
+- L'objet lieu s'appelle `venueInfo` (comme livré), donc l'ancienne chaîne `venue`, `venueId` et `location` restent inchangés pour les anciennes versions.
 - `lineupPreview` = jusqu'à 3 artistes, têtes d'affiche en premier (§ F).
 - `musicMode` provient des réglages musicaux de l'événement (§ J.1).
 - `isSaved` reflète les favoris côté serveur (aujourd'hui `favorite` vaut toujours `false` et l'application superpose `/favorites/ids`).
