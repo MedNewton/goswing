@@ -14,6 +14,8 @@
 
 ## Résumé
 
+Ces chiffres ne concernent que les **nouvelles** routes de la Phase 4 (128–214). Les routes des phases précédentes (1–127), qui font tourner l'app aujourd'hui, fonctionnent toujours ; ce rapport ne les re-teste pas une par une.
+
 | | Nombre |
 | --- | --- |
 | Nouvelles routes de la spec (128–214) | 87 |

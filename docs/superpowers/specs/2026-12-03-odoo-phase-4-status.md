@@ -14,6 +14,8 @@
 
 ## Summary
 
+These numbers cover only the **new** Phase 4 routes (128–214). The routes from earlier phases (1–127), which the app runs on today, still work; this report doesn't re-test them one by one.
+
 | | Count |
 | --- | --- |
 | New routes in the spec (128–214) | 87 |
