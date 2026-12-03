@@ -31,6 +31,7 @@ import {
   isUnavailable,
   postVenueReview,
   setVenueFollow,
+  setVenueAlerts,
   type Venue,
   type VenueEvent,
   type VenueReviews,
@@ -204,15 +205,15 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       }).length;
   const rating = venue.rating?.average ?? (reviews?.summary && reviews.summary.count > 0 ? reviews.summary.average : null) ?? (org && org.stats.avgRating > 0 ? org.stats.avgRating : null);
 
+  // Follow only: the bell (alerts) is a separate setting and never changes here.
   const toggleFollow = useCallback(
-    async (notify?: boolean) => {
+    async () => {
       if (followBusy) return;
       setFollowBusy(true);
       try {
         if (venueFollows && venueId) {
-          const next = notify !== undefined ? true : !venue.isFollowing;
-          const r = await setVenueFollow(venueId, next, notify);
-          setVenue((v) => ({ ...v, isFollowing: r.isFollowing, followerCount: r.followerCount ?? v.followerCount, notifyNewEvents: r.notifyNewEvents ?? (notify ?? v.notifyNewEvents) }));
+          const r = await setVenueFollow(venueId, !venue.isFollowing);
+          setVenue((v) => ({ ...v, isFollowing: r.isFollowing, followerCount: r.followerCount ?? v.followerCount }));
         } else if (org) {
           const was = orgFollowing;
           setOrgFollowing(!was);
@@ -236,6 +237,26 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
     },
     [followBusy, venueFollows, venueId, venue.isFollowing, venue.name, org, orgFollowing, t],
   );
+
+  // The bell: a push for each new event here (routes 213–214). Independent of Follow.
+  const [alertsBusy, setAlertsBusy] = useState(false);
+  const alertsOn = venue.notifyNewEvents === true;
+  const toggleAlerts = useCallback(async () => {
+    if (!venueId || alertsBusy) return;
+    const next = !alertsOn;
+    setAlertsBusy(true);
+    setVenue((v) => ({ ...v, notifyNewEvents: next }));
+    try {
+      const on = await setVenueAlerts(venueId, next);
+      setVenue((v) => ({ ...v, notifyNewEvents: on }));
+    } catch (e: unknown) {
+      setVenue((v) => ({ ...v, notifyNewEvents: !next }));
+      if (isUnavailable(e)) Alert.alert(t('discover.place.followSoonTitle'), t('discover.place.alertsSoonMessage', { name: venue.name }));
+      else Alert.alert(t('gs.errorTitle'), e instanceof Error ? e.message : String(e));
+    } finally {
+      setAlertsBusy(false);
+    }
+  }, [venueId, alertsBusy, alertsOn, venue.name, t]);
 
   // Message: no in-app chat yet, so the venue's own channels.
   const contact = useMemo(() => {
@@ -268,7 +289,26 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
     { key: 'about', label: t('discover.place.tabAbout') },
   ];
 
-  // About: what the venue does not have yet comes from its organizer.
+  // Party types and music: the venue's own, else what its events say
+  // (every known event here, past ones too), else its organizer's specialties.
+  const eventTags = useMemo(() => {
+    const at = events.filter((e) => (venueId && e.venueId === venueId) || e.venue.trim().toLowerCase() === venue.name.trim().toLowerCase());
+    const uniq = (xs: ReadonlyArray<string | null | undefined>): string[] => {
+      const seen = new Map<string, string>();
+      for (const x of xs) {
+        const v = x?.trim();
+        if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+      }
+      return [...seen.values()].slice(0, 8);
+    };
+    return {
+      party: uniq(at.flatMap((e) => [...(e.partyTypes ?? []), ...(e.categories ?? []), e.category])),
+      music: uniq(at.flatMap((e) => e.musicStyles ?? [])),
+      venueType: at.find((e) => e.venueType)?.venueType ?? null,
+    };
+  }, [events, venueId, venue.name]);
+
+  // About: what the venue does not have yet comes from its events and organizer.
   const aboutVenue = useMemo<Venue>(
     () => ({
       ...venue,
@@ -276,9 +316,12 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       phone: venue.phone ?? org?.phone ?? null,
       websiteUrl: venue.websiteUrl ?? org?.websiteUrl ?? null,
       instagramHandle: venue.instagramHandle ?? org?.instagramHandle ?? null,
-      musicStyles: venue.musicStyles && venue.musicStyles.length > 0 ? venue.musicStyles : (org?.specialties ?? []),
+      venueType: venue.venueType ?? eventTags.venueType,
+      partyTypes: venue.partyTypes && venue.partyTypes.length > 0 ? venue.partyTypes : eventTags.party,
+      musicStyles:
+        venue.musicStyles && venue.musicStyles.length > 0 ? venue.musicStyles : eventTags.music.length > 0 ? eventTags.music : (org?.specialties ?? []),
     }),
-    [venue, org],
+    [venue, org, eventTags],
   );
 
   const viewerItems = useMemo(
@@ -299,15 +342,9 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           onBack={onBack}
           onShare={share}
           bell={
-            venueFollows
-              ? {
-                  on: !!venue.isFollowing && venue.notifyNewEvents !== false,
-                  onPress: () => void toggleFollow(!(venue.isFollowing && venue.notifyNewEvents !== false)),
-                  label: venue.isFollowing && venue.notifyNewEvents !== false ? t('discover.place.alertsOff') : t('discover.place.alertsOn'),
-                }
-              : canFollow
-                ? { on: isFollowing, onPress: () => void toggleFollow(), label: isFollowing ? t('discover.place.alertsOff') : t('discover.place.alertsOn') }
-                : null
+            venueId
+              ? { on: alertsOn, onPress: () => void toggleAlerts(), label: alertsOn ? t('discover.place.alertsOff') : t('discover.place.alertsOn') }
+              : null
           }
         />
         <View className="px-5">

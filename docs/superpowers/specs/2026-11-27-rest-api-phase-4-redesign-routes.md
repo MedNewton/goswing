@@ -1,7 +1,7 @@
 # GoSwing — REST API Phase 4 Route Specs (Mobile Redesign)
 
 **Date:** 2026-11-27
-**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211). § R added: venue partners vs organizers, venue owner, where events take place, music per event. 2026-12-03 — § D.8 added: popular times from GoSwing visits (route 212)
+**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211). § R added: venue partners vs organizers, venue owner, where events take place, music per event. 2026-12-03 — § D.8 added: popular times from GoSwing visits (route 212). 2026-12-04 — § D.7: venue alerts (the bell) separate from following (routes 213–214)
 **Status:** Draft — ready to hand to OPTIDEEP
 **Apps:** `goswing` (mobile) and `goswing-admin` (partner dashboard)
 **Complements:** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) and `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -292,15 +292,25 @@ Upcoming tab of the place page. Params `from` (default now), `when=upcoming|past
 
 Photos & videos on the place pop-up and page. Same item shape as § C.4. Source: the venue's organizer gallery (routes 68–70) plus gallery items of past events at the venue, newest first. Cursor-paginated.
 
-### D.7 Routes 133–135 — venue follows
+### D.7 Routes 133–135 and 213–214 — venue follows and new-event alerts
 
-- **133** PUT `/v1/me/followed-venues/:venueId` → `{ "venueId", "isFollowing": true, "followerCount", "notifyNewEvents": true }`. Body optional `{ "notifyNewEvents": bool }` (the bell icon on the place page).
+**Follow and alerts are separate** (changed 2026-12-04). The **Follow** button and the **bell** on the place page are two independent settings. Following never turns alerts on, and turning alerts on never follows. Unfollowing keeps the alerts as they are, and the reverse.
+
+- **133** PUT `/v1/me/followed-venues/:venueId` → `{ "venueId", "isFollowing": true, "followerCount" }`. No body. It does not change `notifyNewEvents`.
 - **134** DELETE `/v1/me/followed-venues/:venueId` → `{ "venueId", "isFollowing": false, "followerCount" }`.
 - **135** GET `/v1/me/followed-venues` → cursor list of `Venue` (pin fields + `coverImageUrl`).
 
 Idempotent like the organizer follow routes (J.1–J.3). If OPTIDEEP prefers to implement a venue follow as a follow of its organizer, the contract above still holds (§ N.6).
 
-Also **EXT** organizer follow (route J.1): accept `{ "notifyNewEvents": bool }` and return it.
+**Alerts (the bell):**
+- **213** PUT `/v1/me/venue-alerts/:venueId` → `{ "venueId", "notifyNewEvents": true }`. No body.
+- **214** DELETE `/v1/me/venue-alerts/:venueId` → `{ "venueId", "notifyNewEvents": false }`.
+- **Effect:** when an event at that venue is published (any host, § R.3), send the user a push "New event at {venue}: {title}", once per event. Users who have turned off event notifications in their settings get nothing.
+- **Read:** route 129 returns `notifyNewEvents` (bool) for the signed-in user, next to `isFollowing`. Both are independent.
+- **Idempotent:** PUT twice or DELETE twice is fine. Unknown venue → `404`.
+- **Not signed in:** `401`. The app asks the user to sign in.
+
+Also **EXT** organizer follow (route J.1): accept `{ "notifyNewEvents": bool }` and return it. (Used by the organizer page only; the place page uses 213–214.)
 
 ### D.8 Route 212 — GET `/v1/venues/:id/popular-times` (added 2026-12-03)
 
@@ -1070,7 +1080,7 @@ The mobile app can ship Map/Discover/Bookings visuals on today's data while P4-A
 | Discover — places rows | 136, 128 |
 | Discover — artists rows | 137, 138, 142/143 |
 | **Event page** | 2, 3, 119 (gallery, opens full screen), 141 (line-up), 158 (reviews), 5, 6, 160–167 (music), Phase 2 K (save) |
-| **Place page** | 129–135, 157, 155, 212 (popular times) |
+| **Place page** | 129–135, 157, 155, 212 (popular times), 213–214 (bell) |
 | **Organizer page** | Phase 2 I.1–I.5 (+ review summary), 156; **Posts** tab 208 (today: Phase 2 I gallery) |
 | **Artist page** | 139, 140, 142–144 |
 | **Checkout** | 145–148, 149, Phase 2 L.1 (+ § G.4), Phase 2 F (saved cards) |
