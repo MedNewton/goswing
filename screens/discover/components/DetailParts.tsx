@@ -3,7 +3,7 @@
 import React, { type ReactElement, type ReactNode } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Bell, BellRing, ChevronLeft, Share2, Star } from 'lucide-react-native';
+import { Bell, BellRing, ChevronLeft, Share, Star } from 'lucide-react-native';
 import { Cover, RoundButton, toneFor } from '@/components/gs';
 import { gs } from '@/theme/colors';
 import { initials } from '../lib/places';
@@ -44,7 +44,7 @@ export function DetailCover({
       <View className="absolute left-4 right-4 top-3 flex-row items-center justify-between">
         <RoundButton icon={<ChevronLeft size={24} color={gs.ink} />} onPress={onBack} accessibilityLabel={t('gs.back')} size={46} />
         <View className="flex-row items-center gap-x-2.5">
-          {onShare ? <RoundButton icon={<Share2 size={19} color={gs.ink} />} onPress={onShare} accessibilityLabel={t('gs.share')} size={46} /> : null}
+          {onShare ? <RoundButton icon={<Share size={19} color={gs.ink} />} onPress={onShare} accessibilityLabel={t('gs.share')} size={46} /> : null}
           {bell ? (
             <RoundButton
               icon={bell.on ? <BellRing size={19} color={gs.white} /> : <Bell size={19} color={gs.ink} />}

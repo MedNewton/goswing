@@ -100,6 +100,9 @@ export type VenueDetails = Readonly<{
   followerCount?: number | null;
   isFollowing?: boolean | null;
   coverImageUrl?: string | null;
+  logoUrl?: string | null;
+  /** The venue partner that owns this venue (D.1). */
+  organizerId?: string | null;
 }>;
 
 /** GET /v1/venues/:id — null until Phase 4 ships. */

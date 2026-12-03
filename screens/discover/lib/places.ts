@@ -42,6 +42,41 @@ export function openStatus(v: Venue, t: TFunction, now: Date = new Date()): { la
   return { label: t('discover.place.openNow'), tone: 'green' };
 }
 
+/** Monday = 0 … Sunday = 6, like `VenueOpeningHours.day`. */
+const mondayFirst = (d: Date): number => (d.getDay() + 6) % 7;
+
+/**
+ * Status line from the venue's own opening hours, when the server sends no
+ * `openNow`. Handles hours past midnight (closes < opens) from the day before.
+ */
+export function hoursStatus(
+  hours: ReadonlyArray<VenueOpeningHours> | undefined,
+  t: TFunction,
+  now: Date = new Date(),
+): { label: string; tone: 'green' | 'orange' | 'muted' } | null {
+  if (!hours || hours.length === 0) return null;
+  const mins = (hm: string): number => {
+    const [h, m] = hm.split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const today = mondayFirst(now);
+  const yesterday = (today + 6) % 7;
+  const nowM = now.getHours() * 60 + now.getMinutes();
+  let closesAt: number | null = null; // minutes from today 00:00
+  for (const h of hours) {
+    const o = mins(h.opens);
+    const c = mins(h.closes);
+    const overnight = c <= o;
+    if (h.day === today && nowM >= o && (overnight || nowM < c)) closesAt = overnight ? c + 1440 : c;
+    else if (h.day === yesterday && overnight && nowM < c) closesAt = c;
+    if (closesAt != null) break;
+  }
+  if (closesAt == null) return { label: t('discover.place.closed'), tone: 'muted' };
+  const hhmmOf = (m: number): string => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  if (closesAt - nowM < 60) return { label: t('discover.place.closingSoon', { time: hhmmOf(closesAt) }), tone: 'orange' };
+  return { label: t('discover.place.openCloses', { time: hhmmOf(closesAt) }), tone: 'green' };
+}
+
 /** Same status line from Google details (used only when the venue has no `openNow`). */
 export function googleStatus(g: GooglePlaceDetails | null, t: TFunction): { label: string; tone: 'green' | 'orange' | 'muted' } | null {
   const st = googleOpenState(g);
@@ -75,7 +110,6 @@ export function placeSeedFromEvent(ev: Event, address?: string | null): PlaceSee
     name: ev.venue,
     source: 'goswing',
     category: ev.venueType ?? null,
-    organizerId: ev.organizerId ?? null,
     address: address ?? ev.city ?? null,
     lat: ev.location?.lat ?? null,
     lng: ev.location?.lng ?? null,

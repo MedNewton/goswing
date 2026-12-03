@@ -83,11 +83,42 @@ export const discoverHandlers: MockHandler[] = [
         doorsOpenAt: inHours(-1.25),
         lastEntryAt: inHours(2),
         minAge: 18,
+        musicMode: e.id === 'e1' ? 'both' : 'suggest',
         venue: { id: venueId, name: e.venue, addressLine1: e.id === 'e1' ? '9 rue Oberkampf' : '14 rue de la Roquette', city: 'Paris', venueType: 'club' },
         policies: e.id === 'e1' ? ['18+ only, valid photo ID required at the door', 'Dress code: smart casual, no sportswear', 'No re-entry after 02:00', 'Professional cameras are not allowed'] : [],
       };
     },
   },
+  // Music (§ J): e1 is live with both suggestions and the song vote.
+  {
+    method: 'GET',
+    path: /^\/v1\/events\/e1\/music$/,
+    handle: () => ({
+      musicMode: 'both',
+      phase: 'live',
+      suggestions: { open: true, closesAt: null, perUserLimit: 3, mineCount: 1, canSuggest: true, reason: null },
+      voting: { open: true, activeVoteListId: 'vl-1', canVote: true, unlockedBy: 'ticket', reason: null },
+    }),
+  },
+  {
+    method: 'GET',
+    path: /^\/v1\/events\/e1\/vote-list$/,
+    handle: () => ({
+      voteListId: 'vl-1',
+      title: 'Next up',
+      open: true,
+      closesAt: null,
+      votesPerUser: 3,
+      myVotesLeft: 2,
+      items: [
+        { trackId: 't1', title: 'Velvet Hours', artistName: 'Lina K.', artworkUrl: null, voteCount: 128, votedByMe: true },
+        { trackId: 't2', title: 'Midnight Static', artistName: 'Moreau', artworkUrl: null, voteCount: 96, votedByMe: false },
+        { trackId: 't3', title: 'Oberkampf Lights', artistName: 'Nadia R.', artworkUrl: null, voteCount: 41, votedByMe: false },
+      ],
+    }),
+  },
+  { method: 'PUT', path: /^\/v1\/vote-lists\/vl-1\/tracks\/([^/]+)\/vote$/, handle: () => ({ voteCount: 97, votedByMe: true, myVotesLeft: 1 }) },
+  { method: 'DELETE', path: /^\/v1\/vote-lists\/vl-1\/tracks\/([^/]+)\/vote$/, handle: () => ({ voteCount: 127, votedByMe: false, myVotesLeft: 3 }) },
   {
     method: 'GET',
     path: /^\/v1\/events\/e1\/ticket-types$/,

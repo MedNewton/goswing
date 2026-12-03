@@ -76,7 +76,21 @@ export const OVERPASS_ELEMENTS = [
   { id: 9007, lat: 48.8572, lon: 2.3731, tags: { amenity: 'pub', name: 'The Frog Bastille', 'addr:housenumber': '4', 'addr:street': 'Rue de Lappe' } },
 ];
 
+// Route 212 — popular times for Le Comptoir (bar, 18:00–02:00; busier at weekends).
+const NIGHT = [18, 19, 20, 21, 22, 23, 0, 1];
+const CURVE = [10, 20, 35, 55, 75, 80, 60, 30];
+const POPULAR = {
+  timezone: 'Europe/Paris',
+  basedOnWeeks: 8,
+  days: Array.from({ length: 7 }, (_, day) => {
+    const boost = day >= 4 ? 1.25 : day === 0 ? 0.6 : 0.85;
+    return { day, hours: NIGHT.map((hour, i) => ({ hour, level: Math.min(100, Math.round((CURVE[i] * boost) / 5) * 5) })) };
+  }),
+  live: { level: 25, usualLevel: 45, label: 'not_busy' },
+};
+
 export const mapHandlers: MockHandler[] = [
+  { method: 'GET', path: /^\/v1\/venues\/gsv-comptoir\/popular-times$/, handle: () => POPULAR },
   { method: 'GET', path: /^\/v1\/public\/venues$/, handle: () => VENUES },
   {
     method: 'GET',

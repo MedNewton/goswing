@@ -12,6 +12,7 @@ import { getBoundApiCall } from './client';
 import { mapApiEventToUiEvent } from './mapping';
 import type { ApiEvent } from './types';
 import { isUnavailable, listOf, mapVenue, type Venue } from './venues';
+import { parseMusicMode, type MusicMode } from './music';
 
 type Raw = Record<string, unknown>;
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v : null);
@@ -31,6 +32,8 @@ export type EventExtras = Readonly<{
   currency: string | null;
   venueAddress: string | null;
   venueType: string | null;
+  /** What the host enabled for music (§ J.1); null = not sent (older API). */
+  musicMode: MusicMode | null;
 }>;
 
 export const NO_EXTRAS: EventExtras = {
@@ -43,6 +46,7 @@ export const NO_EXTRAS: EventExtras = {
   currency: null,
   venueAddress: null,
   venueType: null,
+  musicMode: null,
 };
 
 export async function getEventWithExtras(id: string): Promise<{ event: Event; extras: EventExtras }> {
@@ -60,6 +64,7 @@ export async function getEventWithExtras(id: string): Promise<{ event: Event; ex
       currency: str(raw.currency),
       venueAddress: str(venue.addressLine1) ?? str(raw.venueAddress) ?? str(raw.addressLine1),
       venueType: str(venue.venueType),
+      musicMode: parseMusicMode(raw.musicMode) ?? parseMusicMode((raw.musicSettings as Raw | undefined)?.musicMode),
     },
   };
 }

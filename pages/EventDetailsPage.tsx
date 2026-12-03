@@ -51,10 +51,12 @@ import { ApiError } from '@/lib/api/client';
 import { useEvents } from '@/providers/EventsProvider';
 import { Cover, GsButton, MediaViewer, RoundButton, StatusChip, softShadow, floatShadow } from '@/components/gs';
 import { gs } from '@/theme/colors';
-import { compactCount, dateRangeLabel, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isPast, timeRangeLabel } from '@/lib/format';
+import { compactCount, dateRangeLabel, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isLiveNow, isPast, timeRangeLabel } from '@/lib/format';
 
 import ReviewModal from '@/components/event/ReviewModal';
 import SuggestSongsModal from '@/components/event/SuggestSongsModal';
+import VoteSongsSheet from '@/components/event/VoteSongsSheet';
+import { allowsSuggest, allowsVote, getEventMusic, type EventMusic } from '@/lib/api/music';
 import CaptureStoryModal from '@/components/event/CaptureStoryModal';
 import StoriesHeroSlider from '@/components/event/StoriesHeroSlider';
 import StoryViewerModal from '@/components/event/StoryViewerModal';
@@ -188,6 +190,8 @@ export default function EventDetailsPage({
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [hasReviewed, setHasReviewed] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [voteOpen, setVoteOpen] = useState(false);
+  const [music, setMusic] = useState<EventMusic | null>(null);
   const [storyOpen, setStoryOpen] = useState(false);
   const [storySubmitting, setStorySubmitting] = useState(false);
   const [hasStory, setHasStory] = useState(false);
@@ -238,6 +242,7 @@ export default function EventDetailsPage({
     getEventLineup(id).then((l) => !off && setLineup(l), () => !off && setLineup(null));
     getMyReviewForEvent(id).then((r) => !off && setHasReviewed(!!r), () => {});
     getMyStoryForEvent(id).then((s) => !off && setHasStory(!!s), () => {});
+    getEventMusic(id).then((m) => !off && setMusic(m), () => {});
     EventsApi.getEventAttendees(id).then(
       (r) => {
         if (off) return;
@@ -292,6 +297,14 @@ export default function EventDetailsPage({
   const canSuggestAndShare = Boolean(
     access && (access.canUseCheckedInActions || access.steps.reservationConfirmed || access.steps.checkedIn || access.status === 'confirmed' || access.status === 'checkedIn'),
   );
+  // Music: the host enables suggestions, the song vote, both, or neither.
+  // Route 160 knows best; else the event's musicMode; unknown = suggestions only.
+  const musicMode = music?.musicMode ?? extras.musicMode;
+  const suggestClosed = music?.suggestions.reason === 'closed';
+  const showSuggest = !ended && !cancelled && allowsSuggest(musicMode);
+  const showVote = !ended && !cancelled && allowsVote(musicMode);
+  const live = isLiveNow(ev);
+  const voteLocked = music ? !music.voting.canVote && (music.voting.reason === 'no_ticket' || music.voting.reason === 'locked') : !booked;
   // Anyone signed in can share a story to an event — no ticket needed.
   const canShareStory = !cancelled;
   const description = plainText(ev.description);
@@ -399,6 +412,8 @@ export default function EventDetailsPage({
     });
   };
 
+  // Organizers can host at venues that aren't on GoSwing (no venue id): those have no page.
+  const registeredVenue = !!ev.venueId;
   const openPlace = (): void => nav.push({ name: 'place', place: placeSeedFromEvent(ev, [address, ev.city].filter(Boolean).join(', ') || null) });
   const directions = (): void => openDirections({ lat: ev.location?.lat, lng: ev.location?.lng, label: ev.venue, address: [address, ev.city].filter(Boolean).join(', ') });
   const openEventId = (eventId: string): void => (onPressEvent ? onPressEvent(eventId) : nav.openEvent(eventId));
@@ -509,9 +524,10 @@ export default function EventDetailsPage({
                 </Text>
               </View>
               <View className="mt-3 flex-row flex-wrap gap-2">
-                {canSuggestAndShare ? (
+                {canSuggestAndShare && showSuggest && !suggestClosed ? (
                   <ActionPill icon={<Music2 size={15} color={gs.ink} />} label={t('eventDetails.suggestSongs')} onPress={() => setSuggestOpen(true)} />
                 ) : null}
+                {showVote && live ? <ActionPill icon={<Heart size={15} color={gs.ink} />} label={t('music.vote.open')} onPress={() => setVoteOpen(true)} /> : null}
                 {canShareStory ? <ActionPill icon={<Camera size={15} color={gs.ink} />} label={t('eventDetails.shareStory')} onPress={() => setStoryOpen(true)} /> : null}
                 {access.canUseCheckedInActions ? (
                   <ActionPill
@@ -540,7 +556,7 @@ export default function EventDetailsPage({
               icon={<MapPin size={20} color={gs.violet} />}
               title={ev.venue || '—'}
               subtitle={[address ?? ev.city, dist].filter(Boolean).join(' · ') || null}
-              onPress={ev.venue ? openPlace : undefined}
+              onPress={ev.venue && registeredVenue ? openPlace : ev.location || address ? directions : undefined}
               last
             />
           </WhiteCard>
@@ -598,29 +614,52 @@ export default function EventDetailsPage({
             </>
           ) : null}
 
-          {/* Music requests */}
-          {!ended ? (
+          {/* Music: suggestions before, song vote during — as the host chose */}
+          {showSuggest || showVote ? (
             <>
               <SectionTitle title={t('discover.event.music')} />
-              <WhiteCard className="py-4">
-                <View className="flex-row items-center">
-                  <View className="h-11 w-11 items-center justify-center rounded-[14px]" style={{ backgroundColor: gs.violetSoft }}>
-                    <Music2 size={20} color={gs.violet} />
-                  </View>
-                  <View className="ml-3 flex-1">
-                    <Text className="text-[16px] font-extrabold text-ink">{t('discover.event.suggestTitle')}</Text>
-                    <Text className="text-[13px] text-muted">{t('discover.event.suggestBody')}</Text>
-                  </View>
-                </View>
-                {canSuggestAndShare ? (
-                  <GsButton label={t('eventDetails.suggestSongs')} variant="soft" fullWidth className="mt-3" onPress={() => setSuggestOpen(true)} />
-                ) : (
-                  <View className="mt-3 flex-row items-center rounded-[14px] p-3" style={{ backgroundColor: gs.surface2 }}>
-                    <Lock size={15} color={gs.muted} />
-                    <Text className="ml-2 flex-1 text-[13px] font-semibold text-subtle">{t('discover.event.suggestLocked')}</Text>
-                  </View>
-                )}
-              </WhiteCard>
+              <View style={{ gap: 12 }}>
+                {showSuggest ? (
+                  <WhiteCard className="py-4">
+                    <View className="flex-row items-center">
+                      <View className="h-11 w-11 items-center justify-center rounded-[14px]" style={{ backgroundColor: gs.violetSoft }}>
+                        <Music2 size={20} color={gs.violet} />
+                      </View>
+                      <View className="ml-3 flex-1">
+                        <Text className="text-[16px] font-extrabold text-ink">{t('discover.event.suggestTitle')}</Text>
+                        <Text className="text-[13px] text-muted">{t('discover.event.suggestBody')}</Text>
+                      </View>
+                    </View>
+                    {suggestClosed ? (
+                      <MusicNote text={t('music.suggest.closed')} />
+                    ) : canSuggestAndShare ? (
+                      <GsButton label={t('eventDetails.suggestSongs')} variant="soft" fullWidth className="mt-3" onPress={() => setSuggestOpen(true)} />
+                    ) : (
+                      <MusicNote text={t('discover.event.suggestLocked')} locked />
+                    )}
+                  </WhiteCard>
+                ) : null}
+                {showVote ? (
+                  <WhiteCard className="py-4">
+                    <View className="flex-row items-center">
+                      <View className="h-11 w-11 items-center justify-center rounded-[14px]" style={{ backgroundColor: gs.violetSoft }}>
+                        <Heart size={20} color={gs.violet} />
+                      </View>
+                      <View className="ml-3 flex-1">
+                        <Text className="text-[16px] font-extrabold text-ink">{t('music.vote.title')}</Text>
+                        <Text className="text-[13px] text-muted">{t('music.vote.body')}</Text>
+                      </View>
+                    </View>
+                    {!live ? (
+                      <MusicNote text={t('music.vote.notStarted')} />
+                    ) : voteLocked ? (
+                      <MusicNote text={t('music.vote.lockedHint')} locked />
+                    ) : (
+                      <GsButton label={t('music.vote.open')} variant="soft" fullWidth className="mt-3" onPress={() => setVoteOpen(true)} />
+                    )}
+                  </WhiteCard>
+                ) : null}
+              </View>
             </>
           ) : null}
 
@@ -674,7 +713,12 @@ export default function EventDetailsPage({
           {ev.venue ? (
             <>
               <SectionTitle title={t('discover.event.place')} />
-              <Pressable onPress={openPlace} accessibilityRole="button" accessibilityLabel={t('discover.a11y.openPlace', { name: ev.venue })} className="flex-row items-center rounded-[24px] bg-white p-4" style={softShadow}>
+              <Pressable
+                onPress={registeredVenue ? openPlace : undefined}
+                disabled={!registeredVenue}
+                accessibilityRole={registeredVenue ? 'button' : 'text'}
+                accessibilityLabel={registeredVenue ? t('discover.a11y.openPlace', { name: ev.venue }) : ev.venue}
+                className="flex-row items-center rounded-[24px] bg-white p-4" style={softShadow}>
                 <Cover uri={venue?.coverImageUrl} toneKey={ev.venueId ?? ev.venue} radius={18} style={{ width: 72, height: 72 }} />
                 <View className="ml-3.5 flex-1">
                   <Text className="text-[17px] font-extrabold text-ink" numberOfLines={1}>
@@ -691,12 +735,20 @@ export default function EventDetailsPage({
                       </Text>
                     </View>
                   ) : null}
-                  <View className="mt-1.5 flex-row items-center self-start rounded-full px-2 py-0.5" style={{ backgroundColor: gs.violetSoft }}>
-                    <BadgeCheck size={12} color={gs.violet} />
-                    <Text className="ml-1 text-[11px] font-extrabold" style={{ color: gs.violetDark }}>
-                      {t('discover.event.viewPlace')}
-                    </Text>
-                  </View>
+                  {registeredVenue ? (
+                    <View className="mt-1.5 flex-row items-center self-start rounded-full px-2 py-0.5" style={{ backgroundColor: gs.violetSoft }}>
+                      <BadgeCheck size={12} color={gs.violet} />
+                      <Text className="ml-1 text-[11px] font-extrabold" style={{ color: gs.violetDark }}>
+                        {t('discover.event.viewPlace')}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View className="mt-1.5 self-start rounded-full px-2 py-0.5" style={{ backgroundColor: gs.surface2 }}>
+                      <Text className="text-[11px] font-bold" style={{ color: gs.subtle }}>
+                        {t('discover.place.notOnGoSwing')}
+                      </Text>
+                    </View>
+                  )}
                 </View>
               </Pressable>
             </>
@@ -850,6 +902,7 @@ export default function EventDetailsPage({
           }
         }}
       />
+      <VoteSongsSheet visible={voteOpen} eventId={id} onClose={() => setVoteOpen(false)} />
       <SuggestSongsModal visible={suggestOpen} eventId={id} eventTitle={ev.title} onClose={() => setSuggestOpen(false)} />
       <CaptureStoryModal
         visible={storyOpen}
@@ -898,6 +951,15 @@ export default function EventDetailsPage({
         onClose={() => setViewerIndex(null)}
       />
       <StoryViewerModal visible={storyViewerOpen} eventId={id} eventTitle={ev.title} onClose={() => setStoryViewerOpen(false)} />
+    </View>
+  );
+}
+
+function MusicNote({ text, locked }: Readonly<{ text: string; locked?: boolean }>): ReactElement {
+  return (
+    <View className="mt-3 flex-row items-center rounded-[14px] p-3" style={{ backgroundColor: gs.surface2 }}>
+      {locked ? <Lock size={15} color={gs.muted} /> : null}
+      <Text className={`${locked ? 'ml-2 ' : ''}flex-1 text-[13px] font-semibold text-subtle`}>{text}</Text>
     </View>
   );
 }

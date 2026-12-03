@@ -279,3 +279,39 @@ export async function setVenueFollow(
     notifyNewEvents: typeof raw?.notifyNewEvents === 'boolean' ? raw.notifyNewEvents : undefined,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Popular times (route 212, spec § D.8) — from GoSwing door check-ins and
+// venue QR scans. Null until the route ships or while there is not enough data.
+// ---------------------------------------------------------------------------
+
+export type PopularHour = Readonly<{ hour: number; level: number }>;
+export type PopularLive = Readonly<{ level: number; usualLevel: number | null; label: 'not_busy' | 'usual' | 'busier' | 'busy' }>;
+export type PopularTimes = Readonly<{
+  /** Index 0 = Monday … 6 = Sunday; hours after midnight belong to the evening before. */
+  days: ReadonlyArray<ReadonlyArray<PopularHour>>;
+  live: PopularLive | null;
+}>;
+
+export async function getPopularTimes(id: string): Promise<PopularTimes | null> {
+  try {
+    const raw = await getBoundApiCall()<Raw>(`/v1/venues/${encodeURIComponent(id)}/popular-times`);
+    const days: PopularHour[][] = Array.from({ length: 7 }, () => []);
+    for (const d of Array.isArray(raw?.days) ? (raw.days as Raw[]) : []) {
+      const day = num(d.day);
+      if (day == null || day < 0 || day > 6) continue;
+      days[day] = (Array.isArray(d.hours) ? (d.hours as Raw[]) : [])
+        .map((h) => ({ hour: num(h.hour) ?? -1, level: Math.max(0, Math.min(100, num(h.level) ?? 0)) }))
+        .filter((h) => h.hour >= 0 && h.hour <= 23);
+    }
+    if (days.every((d) => d.length === 0)) return null;
+    const l = raw?.live && typeof raw.live === 'object' ? (raw.live as Raw) : null;
+    const labels: ReadonlyArray<PopularLive['label']> = ['not_busy', 'usual', 'busier', 'busy'];
+    const label = labels.find((x) => x === l?.label);
+    const live: PopularLive | null = l && label ? { level: num(l.level) ?? 0, usualLevel: num(l.usualLevel), label } : null;
+    return { days, live };
+  } catch {
+    // 404 = route not deployed or not enough data; on any error the card stays hidden.
+    return null;
+  }
+}
