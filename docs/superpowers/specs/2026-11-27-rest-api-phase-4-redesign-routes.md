@@ -1,7 +1,7 @@
 # GoSwing — REST API Phase 4 Route Specs (Mobile Redesign)
 
 **Date:** 2026-11-27
-**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211). § R added: venue partners vs organizers, venue owner, where events take place, music per event
+**Updated:** 2026-12-02 — § Q added: social profile, posts, stories, highlights, user follows, organizer posts (routes 186–211). § R added: venue partners vs organizers, venue owner, where events take place, music per event. 2026-12-03 — § D.8 added: popular times from GoSwing visits (route 212)
 **Status:** Draft — ready to hand to OPTIDEEP
 **Apps:** `goswing` (mobile) and `goswing-admin` (partner dashboard)
 **Complements:** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) and `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -9,7 +9,7 @@
 
 This document specifies **every backend change the redesigned mobile app needs** for its four rebuilt areas — **Map, Discover, Bookings, Profile** — and everything reachable from them (event page, place page, organizer page, artist page, checkout, tickets, reviews, saved items, settings). It also specifies the **admin-side routes and fields** partners need to *produce* that data (opening hours, sale/door prices, line-ups, music voting, door check-in, payment collection).
 
-Out of scope for Phase 4: the Social tab itself (feed, likes, comments, groups, chat) — the social **profile** with posts, stories, highlights and user follows was added on 2026-12-02 (§ Q), the partner workspaces inside the mobile app, the "Become an artist" request flow, the wallet (balance, top-up, auto-reload), Tripadvisor ratings and Google "popular times".
+Out of scope for Phase 4: the Social tab itself (feed, likes, comments, groups, chat) — the social **profile** with posts, stories, highlights and user follows was added on 2026-12-02 (§ Q), the partner workspaces inside the mobile app, the "Become an artist" request flow, the wallet (balance, top-up, auto-reload), Tripadvisor ratings and Google "popular times" (GoSwing computes its own popular times from visits, § D.8).
 
 Routes are numbered from **128** so the catalog stays contiguous: 1–7 Phase 1, 8–59 Phase 2, 60–127 Phase 3, 128+ Phase 4. Changes to existing routes are marked **EXT** with the original route number.
 
@@ -301,6 +301,41 @@ Photos & videos on the place pop-up and page. Same item shape as § C.4. Source:
 Idempotent like the organizer follow routes (J.1–J.3). If OPTIDEEP prefers to implement a venue follow as a follow of its organizer, the contract above still holds (§ N.6).
 
 Also **EXT** organizer follow (route J.1): accept `{ "notifyNewEvents": bool }` and return it.
+
+### D.8 Route 212 — GET `/v1/venues/:id/popular-times` (added 2026-12-03)
+
+The "Popular times" card on the venue page's About tab. Google doesn't offer this data in its API, so it is computed from **GoSwing's own visits**.
+
+**Visits** are counted at the venue:
+- **Door check-ins:** route 182, one per ticket checked in.
+- **Venue QR scans:** route 161, one per user per event.
+
+**Response:**
+
+```json
+{
+  "timezone": "Europe/Paris",
+  "basedOnWeeks": 8,
+  "days": [
+    { "day": 0, "hours": [ { "hour": 20, "level": 8 }, { "hour": 21, "level": 15 }, { "hour": 22, "level": 34 } ] }
+  ],
+  "live": { "level": 22, "usualLevel": 40, "label": "not_busy" }
+}
+```
+
+**Fields:**
+- **`days`:** `day` 0 = Monday … 6 = Sunday (§ D.1). Each `hours` item is a local hour 0–23 with a `level` from 0 to 100.
+  - **`level`:** visits in that hour, averaged over the last 8 weeks. 100 is the venue's busiest hour of the week.
+  - **Hours shown:** only the hours the venue is open, from `openingHours`. Hours after midnight belong to the previous day (a Wednesday night 22:00–05:00 is all `day: 2`).
+- **`live`:** visits in the last 60 minutes, compared with the usual level for this hour.
+  - **`label`:** `not_busy` · `usual` · `busier` · `busy`. Proposed thresholds: under 70 % of usual, 70–115 %, 115–150 %, over 150 %.
+  - **When it's `null`:** when the venue is closed or there's no event at the venue now.
+
+**Rules:**
+- **Not enough data:** below **100 visits over the last 8 weeks**, answer `404` (`details.reason: "not_enough_data"`). The app hides the card, as it does today.
+- **Privacy:** no visit or user data is returned, only the 0–100 levels. Values are rounded to steps of 5.
+- **Refresh:** `days` once a day (nightly job, § M); `live` every 5 minutes. `Cache-Control: max-age=300`.
+- **Public route:** a JWT is optional (§ A.1).
 
 ---
 
@@ -978,6 +1013,7 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 | Story expiry | every 5 min | Stories past `expiresAt` leave the active list (§ Q.5); they stay in the archive and in highlights |
 | Media cleanup | hourly | Uploads not attached to a post or story within 24 h are deleted (§ Q.2) |
 | Video transcoding | queued | H.264 MP4 + thumbnail; `Media.status` goes `processing → ready` (§ Q.2) |
+| Popular times | daily (levels), every 5 min (live) | § D.8 levels per venue, day and hour from the last 8 weeks of visits |
 
 ---
 
@@ -999,6 +1035,7 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 14. **Private accounts.** We propose public profiles only in v1 (§ Q.8). Do you want an `isPrivate` flag with follow requests now, or later with the Social tab?
 15. **Stories table.** Profile stories share the Phase 2 event-story table with an optional `eventId` (§ Q.5). OK, or do you prefer a separate table?
 16. **Venue partners with several venues.** *Decided 2026-12-02:* one venue partner can own several venues (§ R.2).
+17. **Popular times** (§ D.8). Are 100 visits over 8 weeks and 5-point steps enough to show the chart without exposing individual visits? Do you have other visit signals we should count (for example table reservations)?
 
 ---
 
@@ -1008,7 +1045,7 @@ Use the existing `ticket_checkins` table for check-in records so `checkedInAt` i
 | ----- | ------- | -------- |
 | **P4-0** | § B prerequisites | Everything (partners can create events again) |
 | **P4-A** | § C.2–C.3 event and ticket fields + § L.1 tier/event write fields | Event page, cards, sale and door prices, "Only N left" |
-| **P4-B** | § D venues + § L.2–L.3 venue fields | Map venue pins, place pop-up, place page |
+| **P4-B** | § D venues + § L.2–L.3 venue fields; route 212 once door check-ins (§ L.9) produce data | Map venue pins, place pop-up, place page, Popular times |
 | **P4-C** | § G holds + payments + pay at venue, § H booking fields, § L.9–L.10 door check-in | Real checkout, Bookings statuses, door operations. **Largest slice; start the provider decision (§ N.1) now.** |
 | **P4-D** | § K profile (username, avatar upload, delete grace, export) | Edit profile, account settings |
 | **P4-E** | § I reviews | Place/organizer reviews, My reviews |
@@ -1033,7 +1070,7 @@ The mobile app can ship Map/Discover/Bookings visuals on today's data while P4-A
 | Discover — places rows | 136, 128 |
 | Discover — artists rows | 137, 138, 142/143 |
 | **Event page** | 2, 3, 119 (gallery, opens full screen), 141 (line-up), 158 (reviews), 5, 6, 160–167 (music), Phase 2 K (save) |
-| **Place page** | 129–135, 157, 155 |
+| **Place page** | 129–135, 157, 155, 212 (popular times) |
 | **Organizer page** | Phase 2 I.1–I.5 (+ review summary), 156; **Posts** tab 208 (today: Phase 2 I gallery) |
 | **Artist page** | 139, 140, 142–144 |
 | **Checkout** | 145–148, 149, Phase 2 L.1 (+ § G.4), Phase 2 F (saved cards) |
@@ -1312,3 +1349,4 @@ The host turns music features on per event: song suggestions, the song vote, bot
 - [ ] Media storage, CDN and video transcoding chosen (§ N.13, § Q.2)
 - [ ] Open questions § N answered in writing
 - [ ] Every registered venue has its owner `organizerId`; event create/update enforces § R.3; `partnerType` returned (§ R.1)
+- [ ] Popular times (§ D.8): nightly job, live level, minimum-data rule

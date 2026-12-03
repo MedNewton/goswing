@@ -1,7 +1,7 @@
 # GoSwing — Spécifications des routes REST API, Phase 4 (refonte mobile)
 
 **Date :** 2026-11-27
-**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211). Ajout du § R : partenaires lieu et organisateurs, propriétaire du lieu, lieu des événements, musique par événement
+**Mise à jour :** 2026-12-02 — ajout du § Q : profil social, publications, stories, « à la une », abonnements entre utilisateurs, publications des organisateurs (routes 186–211). Ajout du § R : partenaires lieu et organisateurs, propriétaire du lieu, lieu des événements, musique par événement. 2026-12-03 — ajout du § D.8 : heures d'affluence calculées à partir des visites GoSwing (route 212)
 **Statut :** Brouillon — prêt à transmettre à OPTIDEEP
 **Applications :** `goswing` (mobile) et `goswing-admin` (tableau de bord partenaires)
 **Complète :** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59) et `rest-api-phase-3-admin-routes.md` (routes 60–127)
@@ -9,7 +9,7 @@
 
 Ce document spécifie **toutes les évolutions backend nécessaires à la refonte de l'application mobile** pour ses quatre espaces reconstruits — **Carte, Découvrir, Réservations, Profil** — et tout ce qui est accessible depuis eux (page événement, page lieu, page organisateur, page artiste, paiement, billets, avis, favoris, réglages). Il spécifie aussi **les routes et champs côté admin** dont les partenaires ont besoin pour *produire* ces données (horaires d'ouverture, prix promo et prix sur place, line-ups, vote musical, contrôle des entrées, encaissement).
 
-Hors périmètre de la Phase 4 : l'onglet Social lui-même (fil, j'aime, commentaires, groupes, messagerie) — le **profil** social avec publications, stories, « à la une » et abonnements entre utilisateurs a été ajouté le 2026-12-02 (§ Q), les espaces partenaires dans l'application mobile, le parcours « Devenir artiste », le portefeuille (solde, recharge, recharge automatique), les notes Tripadvisor et les « heures d'affluence » Google.
+Hors périmètre de la Phase 4 : l'onglet Social lui-même (fil, j'aime, commentaires, groupes, messagerie) — le **profil** social avec publications, stories, « à la une » et abonnements entre utilisateurs a été ajouté le 2026-12-02 (§ Q), les espaces partenaires dans l'application mobile, le parcours « Devenir artiste », le portefeuille (solde, recharge, recharge automatique), les notes Tripadvisor et les « heures d'affluence » Google (GoSwing calcule ses propres heures d'affluence à partir des visites, § D.8).
 
 Les routes sont numérotées à partir de **128** pour garder un catalogue continu : 1–7 Phase 1, 8–59 Phase 2, 60–127 Phase 3, 128+ Phase 4. Les modifications de routes existantes sont marquées **EXT** avec le numéro de la route d'origine.
 
@@ -301,6 +301,41 @@ Photos et vidéos de la fiche et de la page lieu. Même forme d'élément qu'au 
 Idempotentes comme les routes de suivi d'organisateur (J.1–J.3). Si OPTIDEEP préfère implémenter le suivi d'un lieu comme le suivi de son organisateur, le contrat ci-dessus reste valable (§ N.6).
 
 Aussi **EXT** suivi d'organisateur (route J.1) : accepter `{ "notifyNewEvents": bool }` et le renvoyer.
+
+### D.8 Route 212 — GET `/v1/venues/:id/popular-times` (ajout du 2026-12-03)
+
+La carte « Heures d'affluence » de l'onglet À propos de la page lieu. Google ne fournit pas ces données dans son API ; elles sont donc calculées à partir des **visites enregistrées par GoSwing**.
+
+**Les visites** comptées pour le lieu :
+- **Entrées contrôlées :** route 182, une par billet scanné.
+- **Scans du QR code du lieu :** route 161, un par utilisateur et par événement.
+
+**Réponse :**
+
+```json
+{
+  "timezone": "Europe/Paris",
+  "basedOnWeeks": 8,
+  "days": [
+    { "day": 0, "hours": [ { "hour": 20, "level": 8 }, { "hour": 21, "level": 15 }, { "hour": 22, "level": 34 } ] }
+  ],
+  "live": { "level": 22, "usualLevel": 40, "label": "not_busy" }
+}
+```
+
+**Champs :**
+- **`days` :** `day` 0 = lundi … 6 = dimanche (§ D.1). Chaque élément de `hours` est une heure locale de 0 à 23 avec un `level` de 0 à 100.
+  - **`level` :** les visites de cette heure, en moyenne sur les 8 dernières semaines. 100 correspond à l'heure la plus fréquentée de la semaine pour ce lieu.
+  - **Heures affichées :** uniquement les heures d'ouverture du lieu, d'après `openingHours`. Les heures après minuit appartiennent à la veille (une nuit du mercredi 22:00–05:00 est entièrement `day: 2`).
+- **`live` :** les visites des 60 dernières minutes, comparées au niveau habituel pour cette heure.
+  - **`label` :** `not_busy` · `usual` · `busier` · `busy`. Seuils proposés : moins de 70 % de l'habituel, 70–115 %, 115–150 %, plus de 150 %.
+  - **Quand il vaut `null` :** quand le lieu est fermé ou qu'aucun événement n'a lieu en ce moment.
+
+**Règles :**
+- **Pas assez de données :** sous **100 visites sur les 8 dernières semaines**, répondre `404` (`details.reason: "not_enough_data"`). L'application masque alors la carte, comme aujourd'hui.
+- **Confidentialité :** aucune donnée de visite ni d'utilisateur n'est renvoyée, seulement les niveaux de 0 à 100. Valeurs arrondies par pas de 5.
+- **Rafraîchissement :** `days` une fois par jour (tâche de nuit, § M) ; `live` toutes les 5 minutes. `Cache-Control: max-age=300`.
+- **Route publique :** le JWT est facultatif (§ A.1).
 
 ---
 
@@ -978,6 +1013,7 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 | Expiration des stories | toutes les 5 min | Les stories dont `expiresAt` est passé quittent la liste active (§ Q.5) ; elles restent dans l'archive et dans les « à la une » |
 | Nettoyage des médias | toutes les heures | Les envois non rattachés à une publication ou une story sous 24 h sont supprimés (§ Q.2) |
 | Transcodage vidéo | en file d'attente | MP4 H.264 + vignette ; `Media.status` passe de `processing` à `ready` (§ Q.2) |
+| Heures d'affluence | chaque jour (niveaux), toutes les 5 min (direct) | Niveaux du § D.8 par lieu, jour et heure, sur les 8 dernières semaines de visites |
 
 ---
 
@@ -999,6 +1035,7 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 14. **Comptes privés.** Nous proposons des profils uniquement publics en v1 (§ Q.8). Voulez-vous un indicateur `isPrivate` avec demandes d'abonnement dès maintenant, ou plus tard avec l'onglet Social ?
 15. **Table des stories.** Les stories de profil partagent la table des stories d'événement de la Phase 2, avec un `eventId` facultatif (§ Q.5). D'accord, ou préférez-vous une table séparée ?
 16. **Partenaires lieu avec plusieurs lieux.** *Décidé le 2026-12-02 :* un partenaire lieu peut posséder plusieurs lieux (§ R.2).
+17. **Heures d'affluence** (§ D.8). 100 visites sur 8 semaines et des pas de 5 suffisent-ils pour afficher le graphique sans exposer de visites individuelles ? Avez-vous d'autres signaux de visite à compter (par exemple les réservations de tables) ?
 
 ---
 
@@ -1008,7 +1045,7 @@ Utiliser la table existante `ticket_checkins` pour les passages à l'entrée, af
 | --- | ------- | -------- |
 | **P4-0** | Prérequis du § B | Tout (les partenaires peuvent de nouveau créer des événements) |
 | **P4-A** | Champs événement et billets § C.2–C.3 + champs d'écriture événement/tarifs § L.1 | Page événement, cartes, prix promo et prix sur place, « Plus que N places » |
-| **P4-B** | Lieux § D + champs de lieu § L.2–L.3 | Épingles de lieux, fiche lieu, page lieu |
+| **P4-B** | Lieux § D + champs de lieu § L.2–L.3 ; route 212 dès que les entrées contrôlées (§ L.9) produisent des données | Épingles de lieux, fiche lieu, page lieu, heures d'affluence |
 | **P4-C** | Blocages + paiements + paiement sur place § G, champs de réservation § H, contrôle des entrées § L.9–L.10 | Vrai paiement, statuts des réservations, opérations à l'entrée. **Le lot le plus lourd ; trancher dès maintenant la question du prestataire (§ N.1).** |
 | **P4-D** | Profil § K (nom d'utilisateur, upload de la photo, délai de suppression, export) | Modifier le profil, réglages du compte |
 | **P4-E** | Avis § I | Avis sur les lieux/organisateurs, Mes avis |
@@ -1033,7 +1070,7 @@ L'application mobile peut livrer l'interface Carte/Découvrir/Réservations sur 
 | Découvrir — rangées de lieux | 136, 128 |
 | Découvrir — rangées d'artistes | 137, 138, 142/143 |
 | **Page événement** | 2, 3, 119 (galerie, ouverte en plein écran), 141 (line-up), 158 (avis), 5, 6, 160–167 (musique), Phase 2 K (favori) |
-| **Page lieu** | 129–135, 157, 155 |
+| **Page lieu** | 129–135, 157, 155, 212 (heures d'affluence) |
 | **Page organisateur** | Phase 2 I.1–I.5 (+ résumé des avis), 156 ; onglet **Publications** 208 (aujourd'hui : galerie I de la Phase 2) |
 | **Page artiste** | 139, 140, 142–144 |
 | **Paiement** | 145–148, 149, Phase 2 L.1 (+ § G.4), Phase 2 F (cartes enregistrées) |
@@ -1312,3 +1349,4 @@ L'organisateur active les fonctions musicales par événement : propositions de 
 - [ ] Stockage des médias, CDN et transcodage vidéo choisis (§ N.13, § Q.2)
 - [ ] Réponses écrites aux questions ouvertes du § N
 - [ ] Chaque lieu enregistré a son propriétaire `organizerId` ; la création / modification d'événement applique le § R.3 ; `partnerType` renvoyé (§ R.1)
+- [ ] Heures d'affluence (§ D.8) : tâche de nuit, niveau en direct, règle du minimum de données
