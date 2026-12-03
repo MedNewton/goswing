@@ -452,6 +452,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
             <VenueAbout
               venue={aboutVenue}
               google={g}
+              goswingId={venueId}
               similar={similar}
               onOpenPlace={(v) => nav.push({ name: 'place', place: placeSeedFromVenue(v) })}
             />

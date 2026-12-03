@@ -22,6 +22,7 @@ import { hoursForDay, openDirections, plainText, todayIndex, venueTypeLabel } fr
 import { venueDistanceKm } from '../lib/filtering';
 import { BlockTitle } from './DetailParts';
 import { PlaceRankCard } from './PlaceCards';
+import PopularTimesCard from './PopularTimesCard';
 
 const isExpoGo = Constants.appOwnership === 'expo';
 const PROVIDER = Platform.OS === 'ios' && isExpoGo ? undefined : PROVIDER_GOOGLE;
@@ -82,11 +83,14 @@ function ContactRow({ icon, label, onPress, link, last }: Readonly<{ icon: React
 export default function VenueAbout({
   venue,
   google: g,
+  goswingId = null,
   similar,
   onOpenPlace,
 }: Readonly<{
   venue: Venue;
   google: GooglePlaceDetails | null;
+  /** GoSwing venue id; popular times exist only for registered venues. */
+  goswingId?: string | null;
   similar: ReadonlyArray<Venue>;
   onOpenPlace: (v: Venue) => void;
 }>): ReactElement {
@@ -161,6 +165,8 @@ export default function VenueAbout({
           {hoursFromGoogle ? <GoogleAttribution className="mt-2" /> : null}
         </AboutCard>
       ) : null}
+
+      <PopularTimesCard venueId={goswingId} />
 
       {typeLabel || partyTypes.length > 0 || music.length > 0 ? (
         <AboutCard>
