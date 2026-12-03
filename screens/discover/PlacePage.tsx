@@ -293,13 +293,22 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   // (every known event here, past ones too), else its organizer's specialties.
   const eventTags = useMemo(() => {
     const at = events.filter((e) => (venueId && e.venueId === venueId) || e.venue.trim().toLowerCase() === venue.name.trim().toLowerCase());
+    // Events mix slugs ("danse-ballet") and labels ("Danse / Ballet"): one tag
+    // per name, the label when there is one, else the slug written as words.
+    const keyOf = (v: string): string => v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const isSlug = (v: string): boolean => /^[a-z0-9]+([-_][a-z0-9]+)*$/.test(v);
+    const pretty = (v: string): string => (isSlug(v) ? v.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()) : v);
     const uniq = (xs: ReadonlyArray<string | null | undefined>): string[] => {
       const seen = new Map<string, string>();
       for (const x of xs) {
         const v = x?.trim();
-        if (v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+        if (!v) continue;
+        const k = keyOf(v);
+        const cur = seen.get(k);
+        if (!k || (cur && !isSlug(cur))) continue;
+        seen.set(k, v);
       }
-      return [...seen.values()].slice(0, 8);
+      return [...seen.values()].map(pretty).slice(0, 8);
     };
     return {
       party: uniq(at.flatMap((e) => [...(e.partyTypes ?? []), ...(e.categories ?? []), e.category])),
