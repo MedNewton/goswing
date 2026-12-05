@@ -14,6 +14,8 @@ export type CreateDeezerSongSuggestionInput = Readonly<{
   artworkUrl?: string | null;
   deezerLink?: string | null;
   reservationId?: string | null;
+  previewUrl?: string | null;
+  durationSec?: number | null;
 }>;
 
 export type MySongSuggestion = Readonly<{
@@ -42,6 +44,8 @@ export async function createDeezerSongSuggestion(
     artworkUrl: input.artworkUrl ?? null,
     deezerLink: input.deezerLink ?? null,
     reservationId: input.reservationId ?? null,
+    previewUrl: input.previewUrl ?? null,
+    durationSec: input.durationSec ?? null,
   });
 }
 

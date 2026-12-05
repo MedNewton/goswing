@@ -105,6 +105,9 @@ export function createSongSuggestion(
     artworkUrl?: string | null;
     deezerLink?: string | null;
     reservationId?: string | null;
+    /** § J.3: optional 30 s preview and length. */
+    previewUrl?: string | null;
+    durationSec?: number | null;
   },
 ): Promise<ApiSongSuggestion> {
   return call()<ApiSongSuggestion>(

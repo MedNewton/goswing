@@ -81,7 +81,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "GoSwing uses the camera to take photos and videos for your stories and posts.",
+          "cameraPermission": "GoSwing uses the camera to take photos and videos for your stories and posts, and to scan a venue's code to vote for songs.",
           "microphonePermission": "GoSwing uses the microphone to record sound in the videos you take.",
           "recordAudioAndroid": false
         }
@@ -90,7 +90,7 @@
         "expo-image-picker",
         {
           "photosPermission": "GoSwing shows your photos and videos so you can share them in posts and stories.",
-          "cameraPermission": "GoSwing uses the camera to take photos and videos for your stories and posts.",
+          "cameraPermission": "GoSwing uses the camera to take photos and videos for your stories and posts, and to scan a venue's code to vote for songs.",
           "microphonePermission": "GoSwing uses the microphone to record sound in the videos you take."
         }
       ],

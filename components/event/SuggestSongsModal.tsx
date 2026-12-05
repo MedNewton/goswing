@@ -11,6 +11,7 @@ import {
   getMySongSuggestionsForEvent,
   type MySongSuggestion,
 } from "@/lib/supabase/songSuggestions";
+import { saveSong, suggestErrorReason } from "@/lib/api/music";
 
 export type SuggestSongsModalProps = Readonly<
   {
@@ -31,6 +32,9 @@ type DeezerTrack = Readonly<{
   id: number;
   title: string;
   link?: string;
+  /** 30 s preview and length in seconds (Deezer search). */
+  preview?: string;
+  duration?: number;
   artist?: { id: number; name: string };
   album?: {
     id: number;
@@ -204,6 +208,35 @@ export default function SuggestSongsModal({
     }
   };
 
+  const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
+
+  /** Route 166: keep the track in Profile → Saved → Songs. */
+  const onSave = async (tr: DeezerTrack): Promise<void> => {
+    const tid = String(tr.id);
+    if (!tid || savedIds.has(tid)) return;
+    setSavedIds((cur) => new Set(cur).add(tid));
+    try {
+      await saveSong({
+        provider: "deezer",
+        providerTrackId: tid,
+        title: String(tr.title ?? ""),
+        artistName: tr.artist?.name ?? null,
+        artworkUrl: tr.album?.cover_medium ?? tr.album?.cover_small ?? null,
+        durationSec: typeof tr.duration === "number" ? tr.duration : null,
+        previewUrl: tr.preview || null,
+        externalUrl: tr.link ?? null,
+        eventId: String(eventId),
+      });
+    } catch (e: unknown) {
+      setSavedIds((cur) => {
+        const next = new Set(cur);
+        next.delete(tid);
+        return next;
+      });
+      Alert.alert(translate("music.save.failed"), e instanceof Error ? e.message : String(e));
+    }
+  };
+
   const onSuggest = async (t: DeezerTrack): Promise<void> => {
     Keyboard.dismiss();
 
@@ -223,11 +256,23 @@ export default function SuggestSongsModal({
         albumTitle: t.album?.title ? String(t.album.title) : null,
         artworkUrl: t.album?.cover_medium ?? t.album?.cover_small ?? null,
         deezerLink: t.link ?? null,
+        previewUrl: t.preview || null,
+        durationSec: typeof t.duration === "number" ? t.duration : null,
       });
 
       await refreshMine();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const reason = suggestErrorReason(e);
+      const msg =
+        reason === "suggestion_limit" || reason === "limit_reached"
+          ? translate("music.suggest.limit")
+          : reason === "suggestions_closed"
+            ? translate("music.suggest.closed")
+            : reason === "mode_disabled"
+              ? translate("music.suggest.modeDisabled")
+              : e instanceof Error
+                ? e.message
+                : String(e);
       Alert.alert(translate("event.songs.couldNotSuggest"), msg);
     } finally {
       setSuggestingTrackIds((cur) => {
@@ -395,6 +440,18 @@ export default function SuggestSongsModal({
                                   {track.artist?.name ?? t("event.songs.unknownArtist")}
                                 </Text>
                               </View>
+
+                              <Pressable
+                                onPress={() => void onSave(track)}
+                                disabled={savedIds.has(tid)}
+                                hitSlop={8}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: savedIds.has(tid) }}
+                                accessibilityLabel={savedIds.has(tid) ? t("music.save.saved", { title: track.title }) : t("music.save.save", { title: track.title })}
+                                className="mr-2 h-9 w-9 items-center justify-center"
+                              >
+                                <Feather name="bookmark" size={18} color={savedIds.has(tid) ? "#5B36F2" : "#9CA3AF"} />
+                              </Pressable>
 
                               {already ? (
                                 <View className="flex-row items-center gap-x-1">

@@ -136,6 +136,7 @@ export const profileHandlers: MockHandler[] = [
   { method: 'GET', path: /^\/v1\/me\/followed-organizers$/, handle: () => ({ items: followed, hasMore: false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-organizers\/([^/]+)$/, handle: (r) => ((followed = followed.filter((o) => o.id !== r.params[0])), { organizerId: r.params[0], isFollowing: false }) },
   { method: 'GET', path: /^\/v1\/me\/saved-songs$/, handle: p4(() => ({ items: songs, nextCursor: null, hasMore: false })) },
+  { method: 'PUT', path: /^\/v1\/me\/saved-songs$/, handle: (r) => ({ status: 201, json: { id: `song-${Date.now()}`, ...(r.body as object), fromEvent: null, savedAt: new Date().toISOString() } }) },
   { method: 'DELETE', path: /^\/v1\/me\/saved-songs\/([^/]+)$/, handle: (r) => ((songs = songs.filter((s) => s.id !== r.params[0])), { status: 204, json: undefined }) },
 
   // Reviews

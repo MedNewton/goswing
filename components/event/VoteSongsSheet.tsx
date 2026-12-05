@@ -1,13 +1,15 @@
 // components/event/VoteSongsSheet.tsx — vote for the next tracks during an
-// event (Phase 4 § J.5–J.6). Refreshes the open vote list every 5 s.
-import React, { useCallback, useEffect, useState, type ReactElement } from 'react';
+// event (Phase 4 § J.5–J.6). Refreshes the open vote list every 5 s with the
+// last ETag, so the server answers 304 while nothing changed. Tracks with
+// streaming ids can be saved to Profile → Saved → Songs (route 166).
+import React, { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Heart, Music2 } from 'lucide-react-native';
+import { Bookmark, Heart, Music2 } from 'lucide-react-native';
 
 import { gs } from '@/theme/colors';
 import GsSheet from '@/components/gs/GsSheet';
-import { getVoteList, setTrackVote, voteErrorReason, type VoteList } from '@/lib/api/music';
+import { pollVoteList, saveSong, setTrackVote, voteErrorReason, type VoteList, type VoteTrack } from '@/lib/api/music';
 
 const POLL_MS = 5000;
 
@@ -21,10 +23,16 @@ export default function VoteSongsSheet({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [saved, setSaved] = useState<ReadonlySet<string>>(new Set());
+  const etag = useRef<string | null>(null);
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      setList(await getVoteList(eventId));
+      const r = await pollVoteList(eventId, etag.current);
+      if (!r.unchanged) {
+        etag.current = r.etag;
+        setList(r.list);
+      }
     } catch {
       // Keep the last list on a failed refresh.
     } finally {
@@ -36,6 +44,7 @@ export default function VoteSongsSheet({
     if (!visible) return;
     setLoading(true);
     setNotice(null);
+    etag.current = null;
     void load();
     const timer = setInterval(() => void load(), POLL_MS);
     return () => clearInterval(timer);
@@ -47,6 +56,8 @@ export default function VoteSongsSheet({
     setNotice(null);
     try {
       const r = await setTrackVote(list.voteListId, trackId, on);
+      // Our vote changed the counts: the next poll must not reuse the old ETag.
+      etag.current = null;
       setList((cur) =>
         cur
           ? {
@@ -71,6 +82,31 @@ export default function VoteSongsSheet({
       );
     } finally {
       setBusy(null);
+    }
+  };
+
+  const save = async (it: VoteTrack): Promise<void> => {
+    if (!it.provider || !it.providerTrackId || saved.has(it.trackId)) return;
+    setSaved((cur) => new Set(cur).add(it.trackId));
+    try {
+      await saveSong({
+        provider: it.provider,
+        providerTrackId: it.providerTrackId,
+        title: it.title,
+        artistName: it.artistName,
+        artworkUrl: it.artworkUrl,
+        durationSec: it.durationSec,
+        previewUrl: it.previewUrl,
+        externalUrl: null,
+        eventId,
+      });
+    } catch {
+      setSaved((cur) => {
+        const next = new Set(cur);
+        next.delete(it.trackId);
+        return next;
+      });
+      setNotice(t('music.save.failed'));
     }
   };
 
@@ -119,6 +155,19 @@ export default function VoteSongsSheet({
                   </Text>
                 ) : null}
               </View>
+              {it.provider && it.providerTrackId ? (
+                <Pressable
+                  onPress={() => void save(it)}
+                  disabled={saved.has(it.trackId)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: saved.has(it.trackId) }}
+                  accessibilityLabel={saved.has(it.trackId) ? t('music.save.saved', { title: it.title }) : t('music.save.save', { title: it.title })}
+                  hitSlop={8}
+                  className="mr-2 h-10 w-10 items-center justify-center rounded-full"
+                >
+                  <Bookmark size={18} color={gs.violet} fill={saved.has(it.trackId) ? gs.violet : 'transparent'} />
+                </Pressable>
+              ) : null}
               <Pressable
                 onPress={() => void toggle(it.trackId, !it.votedByMe)}
                 disabled={!list.open || busy != null}

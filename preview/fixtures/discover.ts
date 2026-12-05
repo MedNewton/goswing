@@ -111,8 +111,8 @@ export const discoverHandlers: MockHandler[] = [
       votesPerUser: 3,
       myVotesLeft: 2,
       items: [
-        { trackId: 't1', title: 'Velvet Hours', artistName: 'Lina K.', artworkUrl: null, voteCount: 128, votedByMe: true },
-        { trackId: 't2', title: 'Midnight Static', artistName: 'Moreau', artworkUrl: null, voteCount: 96, votedByMe: false },
+        { trackId: 't1', title: 'Velvet Hours', artistName: 'Lina K.', artworkUrl: null, provider: 'deezer', providerTrackId: '3135556', voteCount: 128, votedByMe: true },
+        { trackId: 't2', title: 'Midnight Static', artistName: 'Moreau', artworkUrl: null, provider: 'deezer', providerTrackId: '1109731', voteCount: 96, votedByMe: false },
         { trackId: 't3', title: 'Oberkampf Lights', artistName: 'Nadia R.', artworkUrl: null, voteCount: 41, votedByMe: false },
       ],
     }),
