@@ -4,10 +4,12 @@
 // Places are registered GoSwing venues only (Google places stay on the map):
 // the city's venues, or — when the city has none — every registered venue,
 // nearest first. Search looks through every registered venue.
+// Artists: the month's ranking for the city (route 137); the search box also
+// asks route 138 so artists without a gig this month can be found.
 import { useCallback, useEffect, useState } from 'react';
 import { listVenues, type Venue } from '@/lib/api/venues';
 import { getDiscoverPlaces, type RankedVenue } from '@/lib/api/discover';
-import { getDiscoverArtists, type DiscoverArtist } from '@/lib/api/artists';
+import { getDiscoverArtists, searchArtists, type ArtistCard, type DiscoverArtist } from '@/lib/api/artists';
 
 /** "Paris 11e" → "Paris"; "Lyon 2e Arrondissement" → "Lyon". */
 export function cityFromLabel(label: string | null | undefined): string | null {
@@ -23,7 +25,7 @@ export type DiscoverData = Readonly<{
   allVenues: ReadonlyArray<Venue> | null;
   /** Server ranking (Phase 4 route 136); null = rank on the device. */
   rankedVenues: ReadonlyArray<RankedVenue> | null;
-  /** null = artists not available yet ("coming soon"). */
+  /** null = artists could not be loaded (error state with retry); [] = none this month. */
   artists: ReadonlyArray<DiscoverArtist> | null;
   loading: boolean;
   reload: () => void;
@@ -70,4 +72,28 @@ export function useDiscoverData(city: string | null, origin: { latitude: number;
   const reload = useCallback(() => setNonce((n) => n + 1), []);
 
   return { venues, allVenues, rankedVenues, artists, loading, reload };
+}
+
+/** Route 138 search for the Discover search box, debounced. [] while idle or on failure. */
+export function useArtistSearch(query: string): ReadonlyArray<ArtistCard> {
+  const [hits, setHits] = useState<ReadonlyArray<ArtistCard>>([]);
+  const q = query.trim();
+  useEffect(() => {
+    if (q.length < 2) {
+      setHits([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      searchArtists(q).then(
+        (r) => !cancelled && setHits(r ?? []),
+        () => !cancelled && setHits([]),
+      );
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [q]);
+  return hits;
 }

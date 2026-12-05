@@ -18,6 +18,7 @@ export default function SavedScreen({ onBack }: Readonly<{ onBack: () => void }>
         bottomInset={Math.max(insets.bottom, 16) + 24}
         onOpenEvent={(eventId) => nav.openEvent(eventId, 'about')}
         onOpenOrganizer={(p) => nav.push({ name: 'organizerProfile', organizerId: p.organizerId, organizerName: p.organizerName })}
+        onOpenArtist={(p) => nav.push({ name: 'artist', artistId: p.artistId, artistName: p.artistName })}
       />
     </View>
   );

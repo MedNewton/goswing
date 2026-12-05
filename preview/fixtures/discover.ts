@@ -50,6 +50,8 @@ const ARTISTS = [
   { id: 'a-quartet', slug: 'quartet-bleu', name: 'Le Quartet Bleu', kind: 'band', avatarUrl: null, genres: ['Jazz'], city: 'Paris', followerCount: 2100, isVerified: false, isFollowing: false },
 ];
 
+const NOVA = { id: 'a-nova', slug: 'nova', name: 'Nova Lune', kind: 'singer', avatarUrl: null, genres: ['Pop'], city: 'Lyon', followerCount: 800, isVerified: false, isFollowing: false };
+
 const gig = (eventId: string, setStart: string | null, setEnd: string | null, headliner: boolean) => {
   const e = EVENTS.find((x) => x.id === eventId)!;
   return { eventId, eventTitle: e.title, venueName: e.venue, startsAt: e.startsAtIso, setStartsAt: setStart, setEndsAt: setEnd, isHeadliner: headliner };
@@ -203,24 +205,45 @@ export const discoverHandlers: MockHandler[] = [
   {
     method: 'GET',
     path: /^\/v1\/discover\/artists$/,
-    // Pick "Lyon" in the city sheet to see the "Artists are coming soon" state.
-    handle: (r) => (r.query.get('city') ?? '').toLowerCase() === 'lyon' ? { status: 404, json: { error: { code: 'not_found', message: 'No route' } } } : ({
-      items: ARTISTS.map((a, i) => ({ rank: i + 1, artist: a, gigsInPeriod: GIGS[a.id].length + 2, nextGig: GIGS[a.id][0] })),
-      nextCursor: null,
-      hasMore: false,
-    }),
+    // Like the live server: a city or lat/lng is required. Pick "Lyon" in the
+    // city sheet to see the empty state ("No artists playing this month").
+    handle: (r) => {
+      const city = (r.query.get('city') ?? '').toLowerCase();
+      if (!city && !(r.query.get('lat') && r.query.get('lng'))) {
+        return { status: 400, json: { error: { code: 'validation_failed', message: 'city or lat/lng is required', details: { field: 'city' } } } };
+      }
+      const period = { from: at(0, 0), to: at(30, 0) };
+      if (city === 'lyon') return { items: [], nextCursor: null, hasMore: false, period };
+      return {
+        items: ARTISTS.map((a, i) => ({ rank: i + 1, artist: a, gigsInPeriod: GIGS[a.id].length + 2, nextGig: GIGS[a.id][0] })),
+        nextCursor: null,
+        hasMore: false,
+        period,
+      };
+    },
   },
+  {
+    method: 'GET',
+    path: /^\/v1\/artists$/,
+    // Route 138 search. "Nova" is an artist without a gig this month (search only).
+    handle: (r) => {
+      const q = (r.query.get('q') ?? '').toLowerCase();
+      const all = [...ARTISTS, NOVA];
+      return { items: all.filter((a) => !q || a.name.toLowerCase().includes(q)), nextCursor: null, hasMore: false };
+    },
+  },
+  { method: 'GET', path: /^\/v1\/me\/followed-artists$/, handle: () => ({ items: ARTISTS.filter((a) => a.isFollowing), nextCursor: null, hasMore: false }) },
   {
     method: 'GET',
     path: /^\/v1\/artists\/([^/]+)$/,
     handle: (r) => {
-      const a = ARTISTS.find((x) => x.id === r.params[0] || x.slug === r.params[0]);
-      if (!a) return { status: 404, json: { error: { code: 'not_found', message: 'Artist not found' } } };
+      const a = [...ARTISTS, NOVA].find((x) => x.id === r.params[0] || x.slug === r.params[0]);
+      if (!a) return { status: 404, json: { error: { code: 'not_found', message: 'Not found', details: { artist_id: r.params[0] } } } };
       return {
         ...a,
         bio: a.id === 'a-lina' ? 'Paris-based selector known for long, warm deep house sets and late-night closing slots.' : null,
         coverImageUrl: null,
-        gigsThisMonth: GIGS[a.id].length + 2,
+        gigsThisMonth: (GIGS[a.id] ?? []).length + (GIGS[a.id] ? 2 : 0),
         links: { spotifyUrl: 'https://open.spotify.com/', appleMusicUrl: null, soundcloudUrl: a.id === 'a-lina' ? 'https://soundcloud.com/' : null, youtubeUrl: 'https://youtube.com/', instagramHandle: 'lina.k.dj', websiteUrl: null },
         playsWith: [
           { type: 'organizer', id: 'org-nb', name: 'Nuit Blanche Collective' },
@@ -234,7 +257,10 @@ export const discoverHandlers: MockHandler[] = [
   {
     method: 'GET',
     path: /^\/v1\/artists\/([^/]+)\/gigs$/,
-    handle: (r) => ({ items: r.query.get('when') === 'past' ? [] : GIGS[r.params[0]] ?? [], nextCursor: null, hasMore: false }),
+    handle: (r) =>
+      [...ARTISTS, NOVA].some((a) => a.id === r.params[0] || a.slug === r.params[0])
+        ? { items: r.query.get('when') === 'past' ? [] : GIGS[r.params[0]] ?? [], nextCursor: null, hasMore: false }
+        : { status: 404, json: { error: { code: 'not_found', message: 'Not found', details: { artist_id: r.params[0] } } } },
   },
   { method: 'PUT', path: /^\/v1\/me\/followed-artists\/([^/]+)$/, handle: (r) => ({ artistId: r.params[0], isFollowing: true, followerCount: 22001, notifyGigs: (r.body as { notifyGigs?: boolean } | undefined)?.notifyGigs ?? false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-artists\/([^/]+)$/, handle: (r) => ({ artistId: r.params[0], isFollowing: false, followerCount: 21999 }) },

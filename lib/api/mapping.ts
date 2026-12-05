@@ -110,7 +110,21 @@ export function mapApiEventToUiEvent(e: ApiEvent): Event {
     location: toLatLng(e.location),
     venueType: e.venueType == null ? undefined : asString(e.venueType),
     endsAtIso: e.endsAtIso == null ? null : asString(e.endsAtIso),
+    lineupPreview: mapLineupPreview(e.lineupPreview),
   } satisfies Event;
+}
+
+/** Phase 4 § C.2 `lineupPreview`; undefined when the server did not send it. */
+function mapLineupPreview(v: ApiEvent['lineupPreview']): Event['lineupPreview'] {
+  if (!Array.isArray(v)) return undefined;
+  return v
+    .map((a) => ({
+      artistId: asString(a?.artistId),
+      name: asString(a?.name).trim(),
+      avatarUrl: a?.avatarUrl ? asString(a.avatarUrl) : null,
+      isHeadliner: Boolean(a?.isHeadliner),
+    }))
+    .filter((a) => a.artistId && a.name);
 }
 
 export type UiMiniEventRow = Readonly<{

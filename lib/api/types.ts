@@ -53,6 +53,8 @@ export type ApiEvent = Readonly<{
   sharingEnabled?: boolean | null;
   policies?: ReadonlyArray<unknown> | null;
   location?: ApiLatLng | null;
+  /** Phase 4 § C.2 — up to 3 artists, headliners first. */
+  lineupPreview?: ReadonlyArray<Readonly<{ artistId?: string | null; name?: string | null; avatarUrl?: string | null; isHeadliner?: boolean | null }>> | null;
 }>;
 
 export type ApiMiniEvent = Readonly<{

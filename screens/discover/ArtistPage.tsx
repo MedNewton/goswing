@@ -1,7 +1,7 @@
 // screens/discover/ArtistPage.tsx — artist page (art-1).
-// Data: Phase 4 routes 139–144. Until they ship the page shows the artist's
-// name and a "coming soon" state.
-import React, { useEffect, useState, type ReactElement } from 'react';
+// Data: Phase 4 routes 139–143. An unknown id / slug (404 not_found) shows
+// "Artist not found"; other failures show an error with a retry.
+import React, { useCallback, useEffect, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { BadgeCheck, Building2, CalendarX, Globe, AtSign, Mic2, Music2, Play, Store } from 'lucide-react-native';
@@ -34,7 +34,9 @@ export default function ArtistPage({
   const { t, i18n } = useTranslation();
   const nav = useAppNav();
   const [artist, setArtist] = useState<Artist | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
+  /** null = loaded; 'notFound' = 404; 'error' = network / server failure. */
+  const [failure, setFailure] = useState<'notFound' | 'error' | null>(null);
+  const [nonce, setNonce] = useState(0);
   const [loading, setLoading] = useState(true);
   const [upcoming, setUpcoming] = useState<ReadonlyArray<GigSummary>>([]);
   const [past, setPast] = useState<ReadonlyArray<GigSummary>>([]);
@@ -43,11 +45,12 @@ export default function ArtistPage({
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
     void Promise.allSettled([getArtist(artistId), getArtistGigs(artistId, 'upcoming'), getArtistGigs(artistId, 'past')]).then(([a, up, pa]) => {
       if (cancelled) return;
       const value = a.status === 'fulfilled' ? a.value : null;
       setArtist(value);
-      setUnavailable(!value);
+      setFailure(a.status === 'rejected' ? 'error' : value ? null : 'notFound');
       setUpcoming(up.status === 'fulfilled' && up.value ? up.value : []);
       setPast(pa.status === 'fulfilled' && pa.value ? pa.value : []);
       setLoading(false);
@@ -55,7 +58,9 @@ export default function ArtistPage({
     return () => {
       cancelled = true;
     };
-  }, [artistId]);
+  }, [artistId, nonce]);
+
+  const retry = useCallback(() => setNonce((n) => n + 1), []);
 
   const name = artist?.name ?? artistName ?? '';
   const role = artist ? [artistRole(artist, t), artist.genres[0]].filter(Boolean).join(' · ') : null;
@@ -182,8 +187,16 @@ export default function ArtistPage({
           <View className="items-center py-12">
             <ActivityIndicator color={gs.violet} />
           </View>
-        ) : unavailable ? (
-          <EmptyState icon={<Mic2 size={28} color={gs.violet} />} title={t('discover.artist.soonTitle')} message={t('discover.artist.soonMessage')} />
+        ) : failure === 'notFound' ? (
+          <EmptyState icon={<Mic2 size={28} color={gs.violet} />} title={t('discover.artist.notFoundTitle')} message={t('discover.artist.notFoundMessage')} />
+        ) : failure === 'error' ? (
+          <EmptyState
+            icon={<Mic2 size={28} color={gs.violet} />}
+            title={t('gs.errorTitle')}
+            message={t('discover.artist.loadError')}
+            actionLabel={t('gs.retry')}
+            onAction={retry}
+          />
         ) : artist ? (
           <>
             <UnderlineTabs tabs={tabs} active={tab} onChange={setTab} />
@@ -193,6 +206,7 @@ export default function ArtistPage({
                   <EmptyState icon={<CalendarX size={26} color={gs.violet} />} title={t('discover.artist.noGigs')} />
                 ) : (
                   <View className="gap-y-3">
+                    {upcoming.length === 0 ? <Text className="text-[15px] text-muted">{t('discover.artist.noUpcomingGigs')}</Text> : null}
                     {upcoming.map(gigRow)}
                     {past.length > 0 ? (
                       <>

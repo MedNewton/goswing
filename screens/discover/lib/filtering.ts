@@ -272,7 +272,8 @@ export function eventMatches(ev: Event, ctx: MatchContext): boolean {
   if (isPast(ev, now)) return false;
   const q = norm(ctx.query);
   if (q) {
-    const hay = norm([ev.title, ev.venue, ev.organizer, ev.city, ...(ev.musicStyles ?? []), ...(ev.partyTypes ?? [])].join(' '));
+    const artists = (ev.lineupPreview ?? []).map((a) => a.name);
+    const hay = norm([ev.title, ev.venue, ev.organizer, ev.city, ...(ev.musicStyles ?? []), ...(ev.partyTypes ?? []), ...artists].join(' '));
     if (!q.split(' ').every((w) => hay.includes(w))) return false;
   }
   if (ctx.chip && !eventMatchesTypeChip(ev, ctx.chip)) return false;

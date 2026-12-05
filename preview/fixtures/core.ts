@@ -4,6 +4,9 @@ import { at, inHours } from './time';
 
 type Ev = Record<string, unknown> & { id: string; title: string };
 
+// Phase 4 § C.2 lineupPreview (headliners first); ids match the discover fixture's artists.
+const LP = (...names: Array<[string, string, boolean]>) => names.map(([artistId, name, isHeadliner]) => ({ artistId, name, avatarUrl: null, isHeadliner }));
+
 const ORGS = {
   nb: { id: 'org-nb', name: 'Nuit Blanche Collective' },
   cb: { id: 'org-cb', name: 'Le Caveau Bleu' },
@@ -54,16 +57,17 @@ function ev(
     sharingEnabled: true,
     policies: [],
     location: { lat, lng },
+    lineupPreview: [],
     ...extra,
   };
 }
 
 export const EVENTS: Ev[] = [
-  ev('e1', 'Deep House Session', ORGS.nb, 'Studio Neuf', 'Clubs', 48.8655, 2.3757, inHours(-1), inHours(4), 13, { attendeeCount: 512 }),
-  ev('e2', 'Soirée Jazz Live', ORGS.cb, 'Le Caveau Bleu', 'Bars', 48.8606, 2.3702, inHours(-0.5), inHours(2), 10, { attendeeCount: 86, musicStyles: ['Jazz'], partyTypes: ['Concert'] }),
-  ev('e3', 'Afro Night on the Roof', ORGS.tr, 'Toit Rouge', 'Rooftops', 48.8589, 2.3801, at(1, 19), at(2, 1), 15, { attendeeCount: 240, musicStyles: ['Afro house', 'Amapiano'] }),
-  ev('e4', 'Winter Open Air Fest', ORGS.be, 'Les Berges Est', 'Festivals', 48.8536, 2.3707, at(3, 16), at(3, 23, 59), 39, { attendeeCount: 1800, partyTypes: ['Festival'] }),
-  ev('e5', 'Techno Basement', ORGS.nb, 'La Cave 11', 'Clubs', 48.8662, 2.3812, at(0, 23, 30), at(1, 6), 18, { attendeeCount: 330, musicStyles: ['Techno'] }),
+  ev('e1', 'Deep House Session', ORGS.nb, 'Studio Neuf', 'Clubs', 48.8655, 2.3757, inHours(-1), inHours(4), 13, { attendeeCount: 512, lineupPreview: LP(['a-lina', 'Lina K.', true], ['a-moreau', 'Moreau', false]) }),
+  ev('e2', 'Soirée Jazz Live', ORGS.cb, 'Le Caveau Bleu', 'Bars', 48.8606, 2.3702, inHours(-0.5), inHours(2), 10, { attendeeCount: 86, musicStyles: ['Jazz'], partyTypes: ['Concert'], lineupPreview: LP(['a-quartet', 'Le Quartet Bleu', true]) }),
+  ev('e3', 'Afro Night on the Roof', ORGS.tr, 'Toit Rouge', 'Rooftops', 48.8589, 2.3801, at(1, 19), at(2, 1), 15, { attendeeCount: 240, musicStyles: ['Afro house', 'Amapiano'], lineupPreview: LP(['a-awa', 'Awa', true], ['a-lina', 'Lina K.', false]) }),
+  ev('e4', 'Winter Open Air Fest', ORGS.be, 'Les Berges Est', 'Festivals', 48.8536, 2.3707, at(3, 16), at(3, 23, 59), 39, { attendeeCount: 1800, partyTypes: ['Festival'], lineupPreview: LP(['a-lina', 'Lina K.', false], ['a-awa', 'Awa', false]) }),
+  ev('e5', 'Techno Basement', ORGS.nb, 'La Cave 11', 'Clubs', 48.8662, 2.3812, at(0, 23, 30), at(1, 6), 18, { attendeeCount: 330, musicStyles: ['Techno'], lineupPreview: LP(['a-moreau', 'Moreau', true]) }),
   ev('e6', 'Afterwork Spritz', ORGS.cb, 'Bar des Oiseaux', 'Bars', 48.8624, 2.3668, at(2, 18), at(2, 22), 0, { attendeeCount: 64, partyTypes: ['Afterwork'] }),
   ev('e7', 'Indie Live: The Pale Hours', ORGS.cb, 'Le Trabendo', 'Concerts', 48.8676, 2.3730, at(5, 20), at(5, 23), 22, { attendeeCount: 410, musicStyles: ['Indie rock'], partyTypes: ['Concert'] }),
   ev('e8', 'Student Night', ORGS.nb, 'Studio Neuf', 'Clubs', 48.8655, 2.3757, at(6, 23), at(7, 5), 8, { attendeeCount: 690, partyTypes: ['Student'] }),
