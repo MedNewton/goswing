@@ -1,5 +1,6 @@
-// components/sections/SavedPage.tsx — Saved: events, followed organizers and
-// saved songs (Phase 4 route 165). Saved posts belong to Social (deferred).
+// components/sections/SavedPage.tsx — Saved: events, followed organizers (with
+// followed artists, Phase 4 route 144, below them) and saved songs (Phase 4
+// route 165). Saved posts belong to Social (deferred).
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +12,8 @@ import { useEvents } from '@/providers/EventsProvider';
 import { listFavoriteEvents, type SavedEvent } from '@/lib/supabase/saved';
 import { listFollowedOrganizers, unfollowOrganizer, type FollowedOrganizer } from '@/lib/supabase/organizers';
 import { deleteSavedSong, listSavedSongs, type ApiSavedSong } from '@/lib/api/profile';
+import { listFollowedArtists, setArtistFollow, type ArtistCard } from '@/lib/api/artists';
+import { Avatar } from '@/screens/discover/components/ArtistCards';
 import { eventEnd, formatMoney, hhmm, shortDate } from '@/lib/format';
 import { Segmented } from '@/screens/profile/components/ui';
 import type { Event } from '@/types/domain';
@@ -18,6 +21,7 @@ import type { Event } from '@/types/domain';
 export type SavedPageProps = Readonly<{
   onOpenEvent?: (eventId: string) => void;
   onOpenOrganizer?: (payload: { organizerId: string; organizerName?: string }) => void;
+  onOpenArtist?: (payload: { artistId: string; artistName?: string }) => void;
   bottomInset?: number;
 }>;
 
@@ -42,13 +46,15 @@ function resolveRow(e: SavedEvent, known: Event | undefined, now: Date): SavedRo
   return { ...e, start: validStart, ended: !!end && end <= now, price };
 }
 
-export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 24 }: SavedPageProps): ReactElement {
+export default function SavedPage({ onOpenEvent, onOpenOrganizer, onOpenArtist, bottomInset = 24 }: SavedPageProps): ReactElement {
   const { t, i18n } = useTranslation();
   const { events, toggleSaved } = useEvents();
   const [tab, setTab] = useState<SavedTab>('events');
 
   const [saved, setSaved] = useState<Load<SavedEvent>>(START);
   const [orgs, setOrgs] = useState<Load<FollowedOrganizer>>(START);
+  // Followed artists: shown under the organizers; a failure only hides them.
+  const [artists, setArtists] = useState<ReadonlyArray<ArtistCard>>([]);
   // null items = the saved-songs route is not deployed yet.
   const [songs, setSongs] = useState<Load<ApiSavedSong> & { available: boolean }>({ ...START, available: true });
 
@@ -86,6 +92,14 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
     }
   }, [t]);
 
+  const loadArtists = useCallback(async () => {
+    try {
+      setArtists(await listFollowedArtists());
+    } catch {
+      setArtists([]);
+    }
+  }, []);
+
   const loadSongs = useCallback(async () => {
     setSongs((s) => ({ ...s, loading: true, error: null }));
     try {
@@ -109,8 +123,9 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
   useEffect(() => {
     void loadEvents();
     void loadOrgs();
+    void loadArtists();
     void loadSongs();
-  }, [loadEvents, loadOrgs, loadSongs]);
+  }, [loadEvents, loadOrgs, loadArtists, loadSongs]);
 
   const rows = useMemo<ReadonlyArray<SavedRow>>(() => {
     const now = new Date();
@@ -146,6 +161,17 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
     }
   };
 
+  const unfollowArtist = async (a: ArtistCard): Promise<void> => {
+    const prev = artists;
+    setArtists((x) => x.filter((y) => y.id !== a.id));
+    try {
+      await setArtistFollow(a.id, false);
+    } catch (e: unknown) {
+      setArtists(prev);
+      Alert.alert(t('common.error'), e instanceof Error ? e.message : t('saved.couldNotUnfollow'));
+    }
+  };
+
   const removeSong = async (s: ApiSavedSong): Promise<void> => {
     const prev = songs.items;
     setSongs((x) => ({ ...x, items: x.items.filter((y) => y.id !== s.id) }));
@@ -162,7 +188,7 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
     { key: 'events', label: `${t('profile.saved.events')}${count(saved)}` },
     {
       key: 'organizers',
-      label: `${t('profile.saved.organizers')}${count(orgs)}`,
+      label: `${t('profile.saved.organizers')}${orgs.loading ? '' : ` (${orgs.items.length + artists.length})`}`,
     },
     {
       key: 'songs',
@@ -236,7 +262,7 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
     if (tab === 'organizers') {
       if (orgs.loading && orgs.items.length === 0) return <Spinner />;
       if (orgs.error) return <ErrorState message={orgs.error} onRetry={loadOrgs} />;
-      if (orgs.items.length === 0)
+      if (orgs.items.length === 0 && artists.length === 0)
         return (
           <EmptyState
             icon={<Store size={28} color={gs.violet} />}
@@ -244,6 +270,46 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
             message={t('saved.emptyOrganizersMessage')}
           />
         );
+      const artistRows =
+        artists.length > 0 ? (
+          <View className="gap-y-3">
+            <Text className="mx-5 mt-4 text-[17px] font-extrabold text-ink" accessibilityRole="header">
+              {t('discover.segment.artists')}
+            </Text>
+            {artists.map((a) => (
+              <View key={a.id} className="mx-5 flex-row items-center rounded-[24px] bg-white p-3" style={softShadow}>
+                <Pressable
+                  onPress={() => onOpenArtist?.({ artistId: a.id, artistName: a.name })}
+                  accessibilityRole="button"
+                  accessibilityLabel={a.name}
+                  className="flex-1 flex-row items-center"
+                >
+                  <Avatar name={a.name} uri={a.avatarUrl} size={56} />
+                  <View className="flex-1 ml-3.5 pr-2">
+                    <Text className="text-[17px] font-extrabold text-ink" numberOfLines={1}>
+                      {a.name}
+                    </Text>
+                    <Text className="text-[13px] text-subtle" numberOfLines={1}>
+                      {a.genres.slice(0, 2).join(', ') || t('saved.following')}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  onPress={() => void unfollowArtist(a)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('profile.saved.unfollow', { name: a.name })}
+                  className="h-10 px-4 rounded-full flex-row items-center"
+                  style={{ backgroundColor: gs.violetSoft }}
+                >
+                  <UserCheck size={16} color={gs.violet} />
+                  <Text className="ml-1.5 text-[14px] font-bold" style={{ color: gs.violetDark }}>
+                    {t('saved.following')}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        ) : null;
       return (
         <View className="gap-y-3">
           {orgs.items.map((o) => (
@@ -289,6 +355,7 @@ export default function SavedPage({ onOpenEvent, onOpenOrganizer, bottomInset = 
               </Pressable>
             </View>
           ))}
+          {artistRows}
         </View>
       );
     }
