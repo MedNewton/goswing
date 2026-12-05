@@ -4,7 +4,9 @@
 //   • which reservations were booked "pay now" (paid) or "pay at the venue",
 //   • which tickets were paid later with "Pay X now" (lib/payments markTicketsPaid).
 // The bookings list overlays this on reservations WITHOUT Phase 4 payment
-// fields; as soon as the API sends `paymentStatus`, the server wins.
+// fields; as soon as the API sends `paymentStatus`, the server wins (the live
+// API does since 2026-12-05: a test payment on the device must never show a
+// ticket as paid that the door will still charge).
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { getMockPaidTickets } from '@/lib/payments';
 import type { Booking, BookingsData, BookingTicket, P4PaymentStatus } from '@/lib/api/bookings';
@@ -46,19 +48,8 @@ export async function loadMockState(userId: string): Promise<MockState> {
 }
 
 function overlayBooking(b: Booking, m: MockState): Booking {
-  // Server payment data (Phase 4) wins; test-mode payments can only mark its
-  // unpaid tickets as paid (fallback while the payments route is missing).
-  if (b.paymentStatus != null && !b.mockPayment) {
-    if (!b.tickets.some((tk) => tk.paymentStatus === 'unpaid' && m.paidTickets.has(tk.id))) return b;
-    const tks = b.tickets.map((tk) => (tk.paymentStatus === 'unpaid' && m.paidTickets.has(tk.id) ? { ...tk, paymentStatus: 'paid' as const } : tk));
-    const unpaid = tks.filter((tk) => tk.paymentStatus === 'unpaid');
-    return {
-      ...b,
-      tickets: tks,
-      paymentStatus: unpaid.length === 0 ? 'paid' : unpaid.length < tks.length ? 'partlyPaid' : 'unpaid',
-      dueCents: unpaid.reduce((a, tk) => a + tk.priceCents, 0),
-    };
-  }
+  // Server payment data (Phase 4) wins.
+  if (b.paymentStatus != null && !b.mockPayment) return b;
   const rec = m.records[b.id];
   const tickets: BookingTicket[] = b.tickets.map((tk) => {
     let ps: BookingTicket['paymentStatus'] = null;
