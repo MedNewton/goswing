@@ -7,9 +7,14 @@
 // (AsyncStorage LANG_KEY, set by the profile / sign-in pickers) or, without a
 // pick, the device language. On sign-in it is applied to i18next and sent to
 // the server when the server has another value (so Odoo e-mails and pushes
-// use it); every later change in the app is sent too. The server's value is
-// not pulled into the app: a new account's server default ('en') cannot be
-// told apart from a real choice, and would override a French device.
+// use it); every later change in the app is sent too.
+//
+// New phone (no pick saved on the device): the server's `language` defaults to
+// 'en' on new accounts, so on its own it can't tell a real choice from the
+// default. A pick made in the app is therefore also flagged in Clerk
+// `unsafeMetadata.languagePicked`; when that flag is set, the server's value
+// is a real choice and is restored on the new phone. Without it the device
+// language is used and sent.
 import { useEffect, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useUser } from '@clerk/clerk-expo';
@@ -27,6 +32,8 @@ const asLang = (v: unknown): Lang | null => {
 export default function LanguageSync(): null {
   const { user } = useUser();
   const userId = user?.id ?? null;
+  const userRef = useRef(user);
+  userRef.current = user;
   /** Last language the server is known to hold (null = unknown). */
   const server = useRef<Lang | null>(null);
   /** False until the first comparison with the server is done. */
@@ -49,7 +56,14 @@ export default function LanguageSync(): null {
 
     const onChanged = (next: string): void => {
       const lang = asLang(next);
-      if (lang && ready.current && !cancelled) push(lang);
+      if (!lang || !ready.current || cancelled) return;
+      push(lang);
+      // A change after start-up is a pick in the app: flag it on the account.
+      const u = userRef.current;
+      const meta = (u?.unsafeMetadata ?? {}) as Record<string, unknown>;
+      if (u && meta.languagePicked !== true) {
+        u.update({ unsafeMetadata: { ...meta, languagePicked: true } }).catch(() => undefined);
+      }
     };
     i18n.on('languageChanged', onChanged);
 
@@ -63,6 +77,15 @@ export default function LanguageSync(): null {
       // The saved pick wins over the device language from app start.
       if (stored && asLang(i18n.language) !== stored) await i18n.changeLanguage(stored);
 
+      const u = userRef.current;
+      const meta = (u?.unsafeMetadata ?? {}) as Record<string, unknown>;
+      const picked = meta.languagePicked === true;
+      // A pick saved on this device is a real choice: flag it on the account
+      // so another phone knows the server's value is not just the default.
+      if (stored && !picked && u) {
+        u.update({ unsafeMetadata: { ...meta, languagePicked: true } }).catch(() => undefined);
+      }
+
       let serverHasLanguage = false;
       try {
         const settings = await meApi.getMySettings();
@@ -72,6 +95,16 @@ export default function LanguageSync(): null {
         // Offline or settings unavailable: later changes are still sent.
       }
       if (cancelled) return;
+      // New phone: restore the language chosen on another device.
+      if (!stored && picked && server.current) {
+        try {
+          await AsyncStorage.setItem(LANG_KEY, server.current);
+        } catch {
+          // Not saved locally: restored again on the next sign-in.
+        }
+        if (asLang(i18n.language) !== server.current) await i18n.changeLanguage(server.current);
+        if (cancelled) return;
+      }
       ready.current = true;
       const current = asLang(i18n.language);
       if (current && serverHasLanguage) push(current);
