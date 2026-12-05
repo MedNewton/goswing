@@ -1,10 +1,11 @@
 // lib/api/artists.ts
-// Artists & line-ups (Phase 4 § E.2 and § F, routes 137–144). None of these
-// routes is live yet: every reader returns null when the server answers
-// 404 / 405 / 501, so the UI can show "Artists are coming soon" and hide the
-// event line-up until the backend ships.
+// Artists & line-ups (Phase 4 § E.2 and § F, routes 137–144; live since
+// 2026-12-05). Readers keep a graceful fallback: a 404 / 405 / 501 resolves
+// to null (unknown artist / event, or an older server) so the UI can show a
+// "not found" state or hide the line-up. Other failures (network, 5xx) throw.
 import { getBoundApiCall } from './client';
 import { isUnavailable, listOf } from './venues';
+import type { LineupPreviewArtist } from '@/types/domain';
 
 export type ArtistKind = 'dj' | 'band' | 'live_act' | 'singer' | 'other';
 
@@ -108,11 +109,23 @@ async function orNull<T>(fn: () => Promise<T>): Promise<T | null> {
   }
 }
 
-/** Route 137 — "Best artists this month" / "All artists this month". */
+/**
+ * Route 137 — "Best artists this month" / "All artists this month".
+ * The server needs a city or a position (400 validation_failed otherwise), so
+ * without either there is nothing to rank yet: resolves to [].
+ */
 export function getDiscoverArtists(params: { city?: string | null; lat?: number; lng?: number; limit?: number }): Promise<ReadonlyArray<DiscoverArtist> | null> {
+  const hasGeo = params.lat != null && params.lng != null;
+  if (!params.city && !hasGeo) return Promise.resolve([]);
   return orNull(async () => {
     const raw = await getBoundApiCall()<unknown>('/v1/discover/artists', {
-      query: { city: params.city || undefined, lat: params.lat, lng: params.lng, period: 'month', limit: params.limit ?? 30 },
+      query: {
+        city: params.city || undefined,
+        lat: params.city ? undefined : params.lat,
+        lng: params.city ? undefined : params.lng,
+        period: 'month',
+        limit: params.limit ?? 30,
+      },
     });
     return listOf(raw)
       .map((r, i) => ({
@@ -125,7 +138,19 @@ export function getDiscoverArtists(params: { city?: string | null; lat?: number;
   });
 }
 
-/** Route 139. */
+/** Route 138 — artist search (Discover search box). Every city; items are ArtistCard. */
+export function searchArtists(q: string, limit = 20): Promise<ReadonlyArray<ArtistCard> | null> {
+  const query = q.trim();
+  if (!query) return Promise.resolve([]);
+  return orNull(async () => {
+    const raw = await getBoundApiCall()<unknown>('/v1/artists', { query: { q: query, limit } });
+    return listOf(raw)
+      .map((r) => mapCard(r))
+      .filter((a) => a.id && a.name);
+  });
+}
+
+/** Route 139 — accepts the uuid or the slug. null = not found (404). */
 export function getArtist(idOrSlug: string): Promise<Artist | null> {
   return orNull(async () => {
     const r = await getBoundApiCall()<Raw>(`/v1/artists/${encodeURIComponent(idOrSlug)}`);
@@ -156,7 +181,7 @@ export function getArtist(idOrSlug: string): Promise<Artist | null> {
   });
 }
 
-/** Route 140. */
+/** Route 140. null = unknown artist (404). */
 export function getArtistGigs(idOrSlug: string, when: 'upcoming' | 'past' = 'upcoming'): Promise<ReadonlyArray<GigSummary> | null> {
   return orNull(async () => {
     const raw = await getBoundApiCall()<unknown>(`/v1/artists/${encodeURIComponent(idOrSlug)}/gigs`, { query: { when, limit: 50 } });
@@ -180,7 +205,41 @@ export function getEventLineup(eventId: string): Promise<ReadonlyArray<LineupIte
   });
 }
 
-/** Routes 142–143. */
+/** Route 144 — artists the user follows (first 100). */
+export async function listFollowedArtists(): Promise<ReadonlyArray<ArtistCard>> {
+  const raw = await getBoundApiCall()<unknown>('/v1/me/followed-artists', { query: { limit: 100 } });
+  return listOf(raw)
+    .map((r) => ({ ...mapCard(r), isFollowing: true }))
+    .filter((a) => a.id && a.name);
+}
+
+/**
+ * Line-up rows built from an event's `lineupPreview` (§ C.2, up to 3 artists,
+ * headliners first), shown until route 141 answers. null when there is none.
+ */
+export function lineupFromPreview(preview: ReadonlyArray<LineupPreviewArtist> | undefined): ReadonlyArray<LineupItem> | null {
+  if (!preview || preview.length === 0) return null;
+  return preview.map((p) => ({
+    artist: {
+      id: p.artistId,
+      slug: null,
+      name: p.name,
+      kind: null,
+      avatarUrl: p.avatarUrl,
+      genres: [],
+      city: null,
+      followerCount: null,
+      isVerified: false,
+      isFollowing: false,
+    },
+    role: null,
+    setStartsAt: null,
+    setEndsAt: null,
+    isHeadliner: p.isHeadliner,
+  }));
+}
+
+/** Routes 142–143. Unknown artist → ApiError 404 not_found. */
 export async function setArtistFollow(
   artistId: string,
   follow: boolean,
