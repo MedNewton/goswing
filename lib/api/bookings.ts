@@ -1,12 +1,16 @@
 // lib/api/bookings.ts
 // Bookings & checkout for the redesign.
 //
-// Today's API: GET /v1/me/reservations?include=qr, GET /v1/reservations/:id,
-// POST /v1/reservations (no charge). The Phase 4 additions (spec § G–H:
-// reservation holds 145–147, payments 148, per-ticket payment status, booking
-// summary, bookingRef…) are declared here as OPTIONAL fields and called through
-// helpers that treat 404/405/501 as "not available yet", so the UI lights up
-// by itself when the backend ships.
+// Live (Phase 4, checked against the server on 2026-12-05):
+//   GET  /v1/me/reservations?include=qr  → { active, past, nextCursor, hasMore, summary }
+//   GET  /v1/reservations/:id            → detail with the § H.1 fields
+//   POST /v1/reservation-holds (145), PATCH (146, re-price + extend), DELETE (147)
+//   POST /v1/reservations (L.1 + holdId / paymentMode / showOnProfile) → 200
+//   POST /v1/reservations/:id/cancel (L.4, pay-at-venue bookings with no paid ticket)
+//   PATCH /v1/reservations/:id (153, { showOnProfile })
+// Not built yet: online payments (routes 148–152). Until they are, a booking is
+// confirmed with its tickets `unpaid` and the user pays at the door — see
+// ONLINE_PAYMENTS_LIVE.
 import { ApiError, getBoundApiCall } from './client';
 import type {
   ApiMyReservation,
@@ -31,7 +35,8 @@ type P4Ticket = ApiReservationTicket &
   }>;
 
 type P4Event = Readonly<{
-  id?: string | null;
+  /** The server sends Odoo's numeric id here; `externalId` carries the uuid. */
+  id?: string | number | null;
   externalId?: string | null;
   title?: string | null;
   startsAtIso?: string | null;
@@ -49,6 +54,7 @@ type P4ReservationFields = Readonly<{
   paidCents?: number | null;
   dueCents?: number | null;
   releaseAt?: string | null;
+  paymentDueAt?: string | null;
   savingsCents?: number | null;
   showOnProfile?: boolean | null;
   event?: P4Event | null;
@@ -88,8 +94,11 @@ export type P4TicketType = ApiTicketType &
 export type P4EventCheckoutFields = Readonly<{
   payAtVenueEnabled?: boolean | null;
   maxTicketsPerOrder?: number | null;
+  /** Shipped as `venueInfo`; the `venue` string stays for old builds. */
+  venueInfo?: Readonly<{ name?: string | null; addressLine1?: string | null; city?: string | null }> | null;
   venue?: Readonly<{ name?: string | null; addressLine1?: string | null; city?: string | null }> | string | null;
   addressLine1?: string | null;
+  lastEntryAt?: string | null;
 }>;
 
 // ───────────────────────── App model ─────────────────────────
@@ -102,6 +111,7 @@ export type BookingTicket = Readonly<{
   typeName: string;
   priceCents: number;
   benefits: ReadonlyArray<string>;
+  /** Empty when the server withholds the QR (e.g. cancelled booking). */
   qrValue: string;
   /** Human code printed under the QR. */
   code: string;
@@ -131,8 +141,11 @@ export type Booking = Readonly<{
   /** Phase 4 only. */
   paymentStatus: P4PaymentStatus | null;
   paymentMode: P4PaymentMode | null;
+  paidCents: number | null;
   dueCents: number | null;
+  /** Unpaid pay-at-venue tickets are released at this time (§ G.6). */
   releaseAt: string | null;
+  showOnProfile: boolean | null;
   isPast: boolean;
   tickets: ReadonlyArray<BookingTicket>;
   /** Payment state comes from the on-device test-mode records, not the API. */
@@ -200,7 +213,9 @@ function mapTickets(
       typeName: trim(t.ticketTypeName) || trim(item?.ticketTypeName) || '',
       priceCents: int(t.chargedPriceCents ?? t.unitPriceCents ?? item?.unitPriceCents),
       benefits: (item?.benefits ?? []).map((b) => String(b).trim()).filter(Boolean),
-      qrValue: trim(t.qrValue) || fallback.qrValue,
+      // Phase 4 sends `qrValue` on every ticket (null once cancelled / released):
+      // build one on the device only for old payloads that lack the field.
+      qrValue: 'qrValue' in t ? trim(t.qrValue) : fallback.qrValue,
       code: caption && !caption.startsWith('#') ? caption : many ? `${ref}-${no}` : ref,
       checkedInAt: t.checkedInAt ?? null,
       paymentStatus: t.paymentStatus ?? null,
@@ -223,7 +238,7 @@ function mapListReservation(r: P4MyReservation, past: boolean): Booking {
   const endsAtIso = r.endsAtIso ?? r.event?.endsAtIso ?? null;
   return {
     id,
-    eventId: trim(r.eventId) || trim(r.event?.id) || trim(r.eventExternalId) || null,
+    eventId: trim(r.eventId) || trim(r.event?.externalId) || trim(r.event?.id) || trim(r.eventExternalId) || null,
     title: trim(r.title) || trim(r.event?.title) || '',
     imageUrl: trim(r.event?.imageUrl) || null,
     startsAtIso,
@@ -239,8 +254,10 @@ function mapListReservation(r: P4MyReservation, past: boolean): Booking {
     status: trim(r.status).toLowerCase() || 'confirmed',
     paymentStatus: r.paymentStatus ?? null,
     paymentMode: r.paymentMode ?? null,
+    paidCents: r.paidCents == null ? null : int(r.paidCents),
     dueCents: r.dueCents == null ? null : int(r.dueCents),
     releaseAt: r.releaseAt ?? null,
+    showOnProfile: typeof r.showOnProfile === 'boolean' ? r.showOnProfile : null,
     isPast: past,
     tickets,
   };
@@ -253,7 +270,7 @@ function mapDetail(r: P4ReservationDetail): Booking {
   const base = mapListReservation(
     {
       ...(r as unknown as P4MyReservation),
-      eventId: trim(ev?.id) || trim(r.eventId) || null,
+      eventId: trim(r.eventId) || trim(ev?.externalId) || trim(ev?.id) || null,
       eventExternalId: ev?.externalId ?? null,
       title: trim(ev?.title) || trim(r.title) || null,
       startsAtIso,
@@ -272,13 +289,42 @@ function bySoonest(a: Booking, b: Booking): number {
 
 // ───────────────────────── reads ─────────────────────────
 
+const MAX_PAGES = 5;
+
+/** The summary covers ALL bookings (§ H.2); its currency means nothing while it counts none. */
+function mapSummary(s: Partial<BookingsSummary> | null | undefined): Partial<BookingsSummary> | null {
+  if (!s || typeof s !== 'object') return null;
+  const bookingsCount = int(s.bookingsCount);
+  const currency = trim(s.currency).toUpperCase();
+  return {
+    totalSavingsCents: int(s.totalSavingsCents),
+    bookingsCount,
+    ticketsCount: int(s.ticketsCount),
+    activeCount: int(s.activeCount),
+    ...(bookingsCount > 0 && currency ? { currency } : {}),
+  };
+}
+
 export async function fetchMyBookings(): Promise<BookingsData> {
-  const res = await call()<P4MyReservationsResponse>('/v1/me/reservations', {
-    query: { include: 'qr', limit: 50 },
-  });
-  const active = (res.active ?? []).map((r) => mapListReservation(r, false)).sort(bySoonest);
-  const past = (res.past ?? []).map((r) => mapListReservation(r, true)).sort((a, b) => bySoonest(b, a));
-  return { active, past, summary: res.summary ?? null };
+  const active: P4MyReservation[] = [];
+  const past: P4MyReservation[] = [];
+  let summary: Partial<BookingsSummary> | null = null;
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const res = await call()<P4MyReservationsResponse>('/v1/me/reservations', {
+      query: { include: 'qr', limit: 50, cursor },
+    });
+    active.push(...(res.active ?? []));
+    past.push(...(res.past ?? []));
+    if (page === 0) summary = mapSummary(res.summary);
+    if (!res.hasMore || !res.nextCursor || res.nextCursor === cursor) break;
+    cursor = res.nextCursor;
+  }
+  return {
+    active: active.map((r) => mapListReservation(r, false)).sort(bySoonest),
+    past: past.map((r) => mapListReservation(r, true)).sort((a, b) => bySoonest(b, a)),
+    summary,
+  };
 }
 
 export async function fetchBooking(reservationId: string): Promise<Booking> {
@@ -304,7 +350,17 @@ export async function fetchEventCheckoutFields(eventId: string): Promise<P4Event
 
 // ───────────────────────── Phase 4: holds (routes 145–147) ─────────────────────────
 
+export type HoldPricingLine = Readonly<{
+  ticketTypeId: string;
+  quantity: number;
+  unitPriceCents: number;
+  regularUnitPriceCents: number | null;
+  doorUnitPriceCents: number | null;
+  lineTotalCents: number;
+}>;
+
 export type HoldPricing = Readonly<{
+  lines: ReadonlyArray<HoldPricingLine>;
   subtotalCents: number;
   serviceFeeCents: number;
   totalCents: number;
@@ -315,22 +371,37 @@ export type HoldPricing = Readonly<{
 export type ReservationHold = Readonly<{
   holdId: string;
   expiresAt: string | null;
+  quantities: Readonly<Record<string, number>>;
   pricing: HoldPricing | null;
 }>;
 
 type RawHold = Readonly<{
   holdId: string;
   expiresAt?: string | null;
-  pricing?: Partial<HoldPricing> | null;
+  quantities?: Readonly<Record<string, number>> | null;
+  pricing?: (Partial<Omit<HoldPricing, 'lines'>> & { lines?: ReadonlyArray<Partial<HoldPricingLine>> | null }) | null;
 }>;
+
+const intOrNull = (v: unknown): number | null => (v == null ? null : int(v));
 
 function mapHold(h: RawHold): ReservationHold {
   const p = h.pricing;
+  const quantities: Record<string, number> = {};
+  for (const [k, v] of Object.entries(h.quantities ?? {})) quantities[k] = int(v);
   return {
     holdId: String(h.holdId),
     expiresAt: h.expiresAt ?? null,
+    quantities,
     pricing: p
       ? {
+          lines: (p.lines ?? []).map((l) => ({
+            ticketTypeId: String(l.ticketTypeId ?? ''),
+            quantity: int(l.quantity),
+            unitPriceCents: int(l.unitPriceCents),
+            regularUnitPriceCents: intOrNull(l.regularUnitPriceCents),
+            doorUnitPriceCents: intOrNull(l.doorUnitPriceCents),
+            lineTotalCents: int(l.lineTotalCents),
+          })),
           subtotalCents: int(p.subtotalCents),
           serviceFeeCents: int(p.serviceFeeCents),
           totalCents: int(p.totalCents),
@@ -341,34 +412,89 @@ function mapHold(h: RawHold): ReservationHold {
   };
 }
 
-/** Route 145. Returns null when holds are not available yet (or on any error: holds are best effort). */
-export async function createHold(eventId: string, quantities: Readonly<Record<string, number>>): Promise<ReservationHold | null> {
+/** Why the server refused a hold or a booking (spec § A.6 / § G). */
+export type CheckoutErrorCode =
+  | 'sold_out'
+  | 'outside_sales_window'
+  | 'max_per_order'
+  | 'hold_expired'
+  | 'pay_at_venue_disabled'
+  | 'not_found'
+  | 'other';
+
+export type HoldResult =
+  | Readonly<{ kind: 'ok'; hold: ReservationHold }>
+  /** The server refused the selection: show it, don't book. */
+  | Readonly<{ kind: 'refused'; code: CheckoutErrorCode; message: string; maxPerOrder: number | null }>
+  /** Network error / route missing: fall back to booking without a hold. */
+  | Readonly<{ kind: 'unavailable' }>;
+
+/** Reads `code` or `details.reason` (`422 unprocessable` + reason, § G.1). */
+export function checkoutErrorCode(e: unknown): CheckoutErrorCode | null {
+  if (!(e instanceof ApiError)) return null;
+  const d = (e.details ?? {}) as { reason?: unknown };
+  const raw = typeof d.reason === 'string' && d.reason ? d.reason : e.code;
+  switch (raw) {
+    case 'sold_out':
+    case 'outside_sales_window':
+    case 'max_per_order':
+    case 'hold_expired':
+    case 'pay_at_venue_disabled':
+      return raw;
+    default:
+      if (e.status === 410) return 'hold_expired';
+      if (e.status === 404) return 'not_found';
+      return null;
+  }
+}
+
+function holdError(e: unknown): HoldResult {
+  if (isNetworkError(e) || !(e instanceof ApiError) || e.status >= 500 || e.status === 405 || e.status === 501) {
+    return { kind: 'unavailable' };
+  }
+  const details = (e.details ?? {}) as { maxTicketsPerOrder?: unknown };
+  return {
+    kind: 'refused',
+    code: checkoutErrorCode(e) ?? 'other',
+    message: e.message,
+    maxPerOrder: details.maxTicketsPerOrder == null ? null : int(details.maxTicketsPerOrder) || null,
+  };
+}
+
+function positive(quantities: Readonly<Record<string, number>>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(quantities)) if (int(v) > 0) out[k] = int(v);
+  return out;
+}
+
+/** Route 145: hold seats for 10 minutes (201). */
+export async function createHold(eventId: string, quantities: Readonly<Record<string, number>>): Promise<HoldResult> {
   try {
     const res = await call()<RawHold>('/v1/reservation-holds', {
       method: 'POST',
-      body: { eventId, quantities },
+      body: { eventId, quantities: positive(quantities) },
       headers: { 'Idempotency-Key': idempotencyKey() },
     });
-    return res?.holdId ? mapHold(res) : null;
-  } catch {
-    return null;
+    return res?.holdId ? { kind: 'ok', hold: mapHold(res) } : { kind: 'unavailable' };
+  } catch (e) {
+    return holdError(e);
   }
 }
 
-/** Route 146. Null when the hold expired or the route is unavailable. */
-export async function updateHold(holdId: string, quantities: Readonly<Record<string, number>>): Promise<ReservationHold | null> {
+/** Route 146: re-price and extend. `refused` + `hold_expired` (410) → create a new hold. */
+export async function updateHold(holdId: string, quantities: Readonly<Record<string, number>>): Promise<HoldResult> {
   try {
     const res = await call()<RawHold>(`/v1/reservation-holds/${encodeURIComponent(holdId)}`, {
       method: 'PATCH',
-      body: { quantities },
+      body: { quantities: positive(quantities) },
     });
-    return res?.holdId ? mapHold(res) : null;
-  } catch {
-    return null;
+    return res?.holdId ? { kind: 'ok', hold: mapHold(res) } : { kind: 'unavailable' };
+  } catch (e) {
+    return holdError(e);
   }
 }
 
-/** Route 147. Fire and forget. */
+/** Route 147 (204, idempotent). Fire and forget. */
 export function releaseHold(holdId: string): void {
   void call()<void>(`/v1/reservation-holds/${encodeURIComponent(holdId)}`, { method: 'DELETE' }).catch(() => undefined);
 }
@@ -389,47 +515,98 @@ export type CreateBookingInput = Readonly<{
   attendees: ReadonlyArray<{ ticketTypeId: string; index: number; firstName: string; lastName: string; email: string }>;
   billing: Readonly<{ email: string; firstName: string; lastName: string }>;
   /** Phase 4 fields: only sent when the Phase 4 checkout is live (a hold exists). */
-  phase4?: Readonly<{ holdId: string; paymentMode: P4PaymentMode }> | null;
+  phase4?: Readonly<{ holdId: string; paymentMode: P4PaymentMode; showOnProfile?: boolean }> | null;
 }>;
 
 export type CreateBookingResult = Readonly<{
   reservationId: string;
+  bookingRef: string | null;
   status: string | null;
   totalCents: number | null;
   currency: string | null;
+  paymentMode: P4PaymentMode | null;
   paymentStatus: P4PaymentStatus | null;
+  paymentDueAt: string | null;
+  savingsCents: number | null;
 }>;
 
+/** POST /v1/reservations (answers 200 with the Phase 4 fields). */
 export async function createBooking(input: CreateBookingInput, key: string): Promise<CreateBookingResult> {
-  const quantities: Record<string, number> = {};
-  for (const [k, v] of Object.entries(input.quantities)) if (int(v) > 0) quantities[k] = int(v);
   const res = await call()<{
     reservationId: string;
+    bookingRef?: string | null;
     status?: string | null;
     totals?: { totalCents?: number | null; currency?: string | null } | null;
+    paymentMode?: P4PaymentMode | null;
     paymentStatus?: P4PaymentStatus | null;
+    paymentDueAt?: string | null;
+    savingsCents?: number | null;
   }>('/v1/reservations', {
     method: 'POST',
     headers: { 'Idempotency-Key': key },
     body: {
       eventId: input.eventId,
-      quantities,
+      quantities: positive(input.quantities),
       attendees: input.attendees,
       billing: input.billing,
       status: 'pending',
-      ...(input.phase4 ? { holdId: input.phase4.holdId, paymentMode: input.phase4.paymentMode } : {}),
+      ...(input.phase4
+        ? { holdId: input.phase4.holdId, paymentMode: input.phase4.paymentMode, showOnProfile: input.phase4.showOnProfile ?? false }
+        : {}),
     },
   });
   return {
     reservationId: String(res.reservationId),
+    bookingRef: trim(res.bookingRef) || null,
     status: res.status ?? null,
     totalCents: res.totals?.totalCents ?? null,
     currency: res.totals?.currency ?? null,
+    paymentMode: res.paymentMode ?? null,
     paymentStatus: res.paymentStatus ?? null,
+    paymentDueAt: res.paymentDueAt ?? null,
+    savingsCents: res.savingsCents == null ? null : int(res.savingsCents),
   };
 }
 
+// ───────────────────────── cancel (L.4) & show on profile (153) ─────────────────────────
+
+/**
+ * Only pay-at-venue bookings with no paid ticket can be cancelled (§ H.3); the
+ * server answers `409 conflict` otherwise. Past, cancelled or used bookings: no.
+ */
+export function canCancelBooking(b: Booking): boolean {
+  if (b.isPast || b.paymentMode !== 'payAtVenue') return false;
+  if (!['confirmed', 'pending'].includes(b.status)) return false;
+  if (b.paidCents != null && b.paidCents > 0) return false;
+  return b.tickets.every((t) => t.paymentStatus !== 'paid' && t.paymentStatus !== 'refunded' && !t.checkedInAt);
+}
+
+/** POST /v1/reservations/:id/cancel → the cancelled reservation. `409 conflict` when not allowed. */
+export async function cancelBooking(reservationId: string): Promise<Booking> {
+  const res = await call()<P4ReservationDetail>(`/v1/reservations/${encodeURIComponent(reservationId)}/cancel`, {
+    method: 'POST',
+    body: {},
+  });
+  return mapDetail(res);
+}
+
+/** Route 153: stored only, for the future social profile (no visible effect yet). */
+export async function setShowOnProfile(reservationId: string, showOnProfile: boolean): Promise<Booking> {
+  const res = await call()<P4ReservationDetail>(`/v1/reservations/${encodeURIComponent(reservationId)}`, {
+    method: 'PATCH',
+    body: { showOnProfile },
+  });
+  return mapDetail(res);
+}
+
 // ───────────────────────── Phase 4: payments (route 148) ─────────────────────────
+
+/**
+ * Online payments (Stripe, routes 148–152) are not built on the server yet.
+ * While false the app never starts a payment: bookings are confirmed with
+ * `unpaid` tickets and the user pays at the door. Flip it when route 148 ships.
+ */
+export const ONLINE_PAYMENTS_LIVE = false;
 
 export type PaymentMethodKind = 'apple_pay' | 'google_pay' | 'card' | 'saved_card';
 
@@ -439,13 +616,15 @@ export type StartPaymentResult =
 
 /**
  * Starts a payment for unpaid tickets (route 148). Returns `unavailable` while
- * online payments are not live. The provider SDK step (Apple/Google Pay sheet,
- * card sheet, 3-D Secure with `clientSecret`) is not wired yet — see TODO below.
+ * online payments are not live (no request is sent). The provider SDK step
+ * (Apple/Google Pay sheet, card sheet, 3-D Secure with `clientSecret`) is not
+ * wired yet — see TODO below.
  */
 export async function startPayment(
   reservationId: string,
   args: Readonly<{ ticketIds?: ReadonlyArray<string>; method: PaymentMethodKind; paymentMethodId?: string | null }>,
 ): Promise<StartPaymentResult> {
+  if (!ONLINE_PAYMENTS_LIVE) return { kind: 'unavailable' };
   try {
     const res = await call()<{ paymentId: string; status?: string; clientSecret?: string | null; amountCents?: number; currency?: string }>(
       `/v1/reservations/${encodeURIComponent(reservationId)}/payments`,
@@ -477,11 +656,17 @@ export async function startPayment(
   }
 }
 
+/** True when this unpaid booking is settled at the door (pay at venue, or no online payment yet). */
+export function paysAtDoor(b: Booking): boolean {
+  if (b.paymentStatus !== 'unpaid' && b.paymentStatus !== 'partlyPaid') return false;
+  return b.paymentMode === 'payAtVenue' || !ONLINE_PAYMENTS_LIVE;
+}
+
 // ───────────────────────── derived labels ─────────────────────────
 
 export type BookingChip = Readonly<{ key: string; tone: 'green' | 'orange' | 'gray' | 'red' | 'violet' }>;
 
-/** Status chip for a booking card: payment states only when Phase 4 sends them. */
+/** Status chip for a booking card. Unpaid tickets read "Pay at the door" while online payment is off. */
 export function bookingChip(b: Booking): BookingChip {
   const s = b.status;
   if (s === 'cancelled' || s === 'canceled' || s === 'expired') return { key: 'cancelled', tone: 'red' };
@@ -491,11 +676,12 @@ export function bookingChip(b: Booking): BookingChip {
     return used ? { key: 'used', tone: 'gray' } : { key: 'ended', tone: 'gray' };
   }
   if (b.paymentStatus === 'paid') return { key: 'paid', tone: 'green' };
+  if (s === 'pending' || s === 'awaitingpayment') return { key: 'pending', tone: 'orange' };
+  if (paysAtDoor(b)) return { key: b.paymentStatus === 'partlyPaid' ? 'partlyPaid' : 'payAtDoor', tone: 'orange' };
   if (b.paymentStatus === 'partlyPaid') return { key: 'partlyPaid', tone: 'orange' };
   if (b.paymentStatus === 'unpaid') return { key: 'unpaid', tone: 'orange' };
   if (b.paymentStatus === 'free') return { key: 'free', tone: 'green' };
   if (s === 'checkedin') return { key: 'used', tone: 'gray' };
-  if (s === 'pending' || s === 'awaitingpayment') return { key: 'pending', tone: 'orange' };
   return { key: 'confirmed', tone: 'green' };
 }
 

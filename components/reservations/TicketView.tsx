@@ -2,6 +2,9 @@
 // screen with one perforated stub per ticket (holder, payment state, QR, code,
 // Download / Share) and the entry rules. Used by the Bookings tab (as a modal)
 // and by the `reservationDetails` route (as a pushed screen).
+// Unpaid tickets are paid at the door while online payment is off
+// (ONLINE_PAYMENTS_LIVE); pay-at-venue bookings with no paid ticket can be
+// cancelled (POST /v1/reservations/:id/cancel).
 import React, { useState, type ReactElement } from 'react';
 import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,10 +12,20 @@ import Svg, { Line } from 'react-native-svg';
 import QRCode from 'react-native-qrcode-svg';
 import { CalendarPlus, CircleCheck, Clock, Download, IdCard, Info, QrCode, Share, Ticket, X } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
-import { Cover, GsButton } from '@/components/gs';
+import { Cover, GsButton, GsSheet } from '@/components/gs';
 import { gs } from '@/theme/colors';
 import { hhmm } from '@/lib/format';
-import { unpaidTickets, type Booking, type BookingTicket } from '@/lib/api/bookings';
+import {
+  ONLINE_PAYMENTS_LIVE,
+  cancelBooking,
+  canCancelBooking,
+  paysAtDoor,
+  unpaidTickets,
+  type Booking,
+  type BookingTicket,
+} from '@/lib/api/bookings';
+import { ApiError } from '@/lib/api/client';
+import { refreshBookings } from '@/screens/bookings/bookingsStore';
 import { bookingDate, bookingTimeRange, bookingWhen, money, parseIso } from './bookingFormat';
 import { addBookingToCalendar, downloadTicket, shareTicket } from './ticketActions';
 import PayTicketSheet from './PayTicketSheet';
@@ -35,21 +48,48 @@ export default function TicketView({ booking: b, imageUrl, onClose, onOpenEvent,
   const locale = i18n.language;
   const insets = useSafeAreaInsets();
   const [payTicket, setPayTicket] = useState<BookingTicket | null>(null);
+  const [cancelAsk, setCancelAsk] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   const n = b.tickets.length || b.ticketsCount;
-  const unpaid = unpaidTickets(b).length;
-  const cancelled = ['cancelled', 'canceled', 'expired'].includes(b.status);
+  const unpaidList = unpaidTickets(b);
+  const unpaid = unpaidList.length;
+  const cancelled = isCancelled(b);
+  const door = paysAtDoor(b);
+  const dueCents = b.dueCents ?? unpaidList.reduce((a, tk) => a + tk.priceCents, 0);
   const lead = cancelled
     ? t('bookings.leadCancelled')
     : b.isPast
       ? t('bookings.leadPast')
       : b.status === 'pending'
         ? t('bookings.leadPending')
-        : unpaid > 0
-          ? t('bookings.leadUnpaid', { count: unpaid })
-          : n === 1
-            ? t('bookings.lead1')
-            : t('bookings.leadN');
+        : unpaid > 0 && door
+          ? t('bookings.leadDoor', { count: n, price: money(dueCents, b.currency, locale) })
+          : unpaid > 0
+            ? t('bookings.leadUnpaid', { count: unpaid })
+            : n === 1
+              ? t('bookings.lead1')
+              : t('bookings.leadN');
+  const release = !cancelled && !b.isPast && unpaid > 0 ? parseIso(b.releaseAt) : null;
+  const cancellable = !cancelled && canCancelBooking(b);
+
+  const confirmCancel = async (): Promise<void> => {
+    setCancelBusy(true);
+    setCancelError(null);
+    try {
+      await cancelBooking(b.id);
+      setCancelAsk(false);
+      // The shared store moves it to Past; this screen then shows it cancelled.
+      await refreshBookings({ force: true });
+    } catch (e: unknown) {
+      if (e instanceof ApiError && e.status === 409) setCancelError(t('bookings.cancelConflict'));
+      else setCancelError(e instanceof Error ? e.message : String(e));
+      void refreshBookings({ force: true });
+    } finally {
+      setCancelBusy(false);
+    }
+  };
   const title = n === 1 ? t('bookings.myTicket') : t('bookings.myTickets', { count: n });
   const when = b.isPast ? bookingDate(b.startsAtIso, locale) : bookingWhen(b, t, locale);
 
@@ -90,6 +130,11 @@ export default function TicketView({ booking: b, imageUrl, onClose, onOpenEvent,
           </View>
         ) : null}
         <Text className="text-[17px] leading-[24px] font-bold text-white text-center mx-7 mt-2.5 mb-[18px]">{lead}</Text>
+        {release ? (
+          <Text className="text-[14px] leading-[20px] font-semibold text-center mx-7 -mt-2.5 mb-[18px]" style={{ color: 'rgba(255,255,255,0.85)' }}>
+            {t('bookings.releaseAt', { date: bookingDate(b.releaseAt, locale), time: hhmm(release) })}
+          </Text>
+        ) : null}
 
         <View className="mx-5 bg-white rounded-[30px] overflow-hidden">
           <Pressable
@@ -128,11 +173,45 @@ export default function TicketView({ booking: b, imageUrl, onClose, onOpenEvent,
         </View>
 
         {b.isPast || cancelled ? null : <InfoCard />}
+
+        {cancellable ? (
+          <View className="mx-5 mt-[18px]">
+            <Pressable
+              onPress={() => {
+                setCancelError(null);
+                setCancelAsk(true);
+              }}
+              accessibilityRole="button"
+              className="h-12 rounded-full items-center justify-center"
+              style={{ backgroundColor: 'rgba(255,255,255,0.18)' }}
+            >
+              <Text className="text-[15px] font-extrabold text-white">{t('bookings.cancelBooking')}</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </ScrollView>
 
       <PayTicketSheet booking={b} ticket={payTicket} onClose={() => setPayTicket(null)} />
+      <GsSheet visible={cancelAsk} onClose={() => !cancelBusy && setCancelAsk(false)} title={t('bookings.cancelTitle')} scroll={false}>
+        <View className="px-5 pb-2" style={{ gap: 14 }}>
+          <Text className="text-[15px] leading-[22px] text-subtle">{t('bookings.cancelBody')}</Text>
+          {cancelError ? (
+            <View accessibilityRole="alert" className="rounded-2xl px-4 py-3" style={{ backgroundColor: gs.dangerSoft }}>
+              <Text className="text-[14px] font-semibold" style={{ color: gs.danger }}>
+                {t('bookings.cancelFailed')} · {cancelError}
+              </Text>
+            </View>
+          ) : null}
+          <GsButton label={t('bookings.cancelBooking')} onPress={() => void confirmCancel()} loading={cancelBusy} variant="danger" size="lg" fullWidth />
+          <GsButton label={t('bookings.cancelKeep')} onPress={() => setCancelAsk(false)} disabled={cancelBusy} variant="secondary" fullWidth />
+        </View>
+      </GsSheet>
     </View>
   );
+}
+
+function isCancelled(b: Booking): boolean {
+  return ['cancelled', 'canceled', 'expired'].includes(b.status);
 }
 
 function Fact({ label, value, sub }: Readonly<{ label: string; value: string; sub?: string | null }>): ReactElement {
@@ -178,13 +257,20 @@ function TicketStub({
   const price = money(tk.priceCents, b.currency, locale);
   const used = !!tk.checkedInAt;
   const scanned = parseIso(tk.checkedInAt);
-  const canPay = !b.isPast && tk.paymentStatus === 'unpaid';
+  // No online payment yet: unpaid tickets are paid at the door (no "Pay now").
+  const canPay = ONLINE_PAYMENTS_LIVE && !b.isPast && tk.paymentStatus === 'unpaid';
+  const door = paysAtDoor(b);
+  // The server withholds the QR once a booking is cancelled or a ticket released.
+  const hasQr = !!tk.qrValue && !isCancelled(b) && tk.paymentStatus !== 'released';
 
   let chip: { label: string; fg: string; bg: string; icon: 'check' | 'clock' | null };
-  if (tk.paymentStatus === 'paid') chip = { label: t('bookings.paidPrice', { price }), fg: gs.green, bg: gs.greenSoft, icon: 'check' };
+  if (isCancelled(b) && tk.paymentStatus !== 'paid' && tk.paymentStatus !== 'refunded')
+    chip = { label: t('bookings.status.cancelled'), fg: gs.danger, bg: gs.dangerSoft, icon: null };
+  else if (tk.paymentStatus === 'paid') chip = { label: t('bookings.paidPrice', { price }), fg: gs.green, bg: gs.greenSoft, icon: 'check' };
   else if (tk.paymentStatus === 'free' || (tk.paymentStatus == null && tk.priceCents === 0))
     chip = { label: t('bookings.freeTicket'), fg: gs.green, bg: gs.greenSoft, icon: 'check' };
-  else if (tk.paymentStatus === 'unpaid') chip = { label: t('bookings.unpaidPrice', { price }), fg: gs.orange, bg: gs.orangeSoft, icon: 'clock' };
+  else if (tk.paymentStatus === 'unpaid')
+    chip = { label: t(door ? 'bookings.unpaidDoor' : 'bookings.unpaidPrice', { price }), fg: gs.orange, bg: gs.orangeSoft, icon: 'clock' };
   else if (tk.paymentStatus === 'refunded') chip = { label: t('bookings.status.refunded'), fg: gs.subtle, bg: gs.surface2, icon: null };
   else if (tk.paymentStatus === 'released') chip = { label: t('bookings.status.cancelled'), fg: gs.danger, bg: gs.dangerSoft, icon: null };
   // Today's API has no payment state per ticket: show the price only.
@@ -217,9 +303,16 @@ function TicketStub({
           accessibilityRole="image"
           accessibilityLabel={t('bookings.qrAria', { name })}
         >
-          <View style={{ opacity: used ? 0.35 : 1 }}>
-            <QRCode value={tk.qrValue} size={184} color={gs.ink} backgroundColor={gs.white} />
-          </View>
+          {hasQr ? (
+            <View style={{ opacity: used ? 0.35 : 1 }}>
+              <QRCode value={tk.qrValue} size={184} color={gs.ink} backgroundColor={gs.white} />
+            </View>
+          ) : (
+            <View className="items-center justify-center px-4" style={{ width: 184, height: 184, gap: 10 }}>
+              <QrCode size={40} color={gs.faint} />
+              <Text className="text-[14px] font-bold text-muted text-center">{t('bookings.qrUnavailable')}</Text>
+            </View>
+          )}
           {used ? (
             <View
               className="absolute rounded-xl px-3.5 py-1.5"
@@ -244,20 +337,22 @@ function TicketStub({
 
         {canPay ? <GsButton label={t('bookings.payNow', { price })} onPress={onPay} size="md" fullWidth className="h-[50px]" /> : null}
 
-        <View className="self-stretch flex-row" style={{ gap: 10 }}>
-          <ActionButton
-            icon={<Download size={16} color={gs.ink} />}
-            label={t('bookings.download')}
-            a11y={t('bookings.downloadFor', { name })}
-            onPress={() => void downloadTicket(b, tk, t, locale)}
-          />
-          <ActionButton
-            icon={<Share size={16} color={gs.ink} />}
-            label={t('bookings.share')}
-            a11y={t('bookings.shareWith', { name })}
-            onPress={() => void shareTicket(b, tk, t, locale)}
-          />
-        </View>
+        {hasQr ? (
+          <View className="self-stretch flex-row" style={{ gap: 10 }}>
+            <ActionButton
+              icon={<Download size={16} color={gs.ink} />}
+              label={t('bookings.download')}
+              a11y={t('bookings.downloadFor', { name })}
+              onPress={() => void downloadTicket(b, tk, t, locale)}
+            />
+            <ActionButton
+              icon={<Share size={16} color={gs.ink} />}
+              label={t('bookings.share')}
+              a11y={t('bookings.shareWith', { name })}
+              onPress={() => void shareTicket(b, tk, t, locale)}
+            />
+          </View>
+        ) : null}
       </View>
     </View>
   );

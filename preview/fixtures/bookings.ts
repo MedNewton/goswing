@@ -60,10 +60,10 @@ function reservation(
       unitPriceCents: t.price,
       currency: 'EUR',
       holder: t.holder,
-      qrValue: `GSV1:${id}:${i + 1}`,
+      qrValue: opts.status === 'cancelled' ? null : `GSV1:res=${id};tkt=${id}-t${i + 1};n=${i + 1}`,
       qrCaption: null,
       checkedInAt: t.checkedInAt ?? null,
-      ...(p4 ? { paymentStatus: t.paid === false ? 'unpaid' : 'paid', chargedPriceCents: t.price } : {}),
+      ...(p4 ? { paymentStatus: t.price === 0 ? 'free' : t.paid === false ? 'unpaid' : 'paid', paidAt: null, chargedPriceCents: t.price } : {}),
     })),
   };
   if (p4) {
@@ -73,14 +73,20 @@ function reservation(
       paymentStatus,
       paidCents: tickets.filter((t) => t.paid !== false).reduce((a, t) => a + t.price, 0),
       dueCents: tickets.filter((t) => t.paid === false).reduce((a, t) => a + t.price, 0),
-      event: { id: ev.id, title: ev.title, imageUrl: null, addressLine1: ev.address ?? null, venueName: ev.venue, venueCity: ev.city },
+      // Pay-at-venue tickets still unpaid are released when entry closes (§ G.6).
+      releaseAt: opts.mode === 'payAtVenue' && paidCount < tickets.length ? new Date(Date.parse(ev.startsAt) + 2 * 3600_000).toISOString() : null,
+      paymentDueAt: null,
+      showOnProfile: false,
+      // Like the live API: `event.id` is Odoo's numeric id, `externalId` the uuid.
+      event: { id: 900, externalId: ev.id, title: ev.title, imageUrl: null, addressLine1: ev.address ?? null, venueName: ev.venue, venueCity: ev.city },
     });
   }
   return base;
 }
 
 function data(): { active: unknown[]; past: unknown[]; summary?: unknown } {
-  if (flag('empty') === '1') return { active: [], past: [] };
+  // Like the live API for an account with no bookings (its summary currency is then meaningless).
+  if (flag('empty') === '1') return { active: [], past: [], summary: { totalSavingsCents: 0, currency: 'USD', bookingsCount: 0, ticketsCount: 0, activeCount: 0 } };
   const p4 = flag('p4') !== '0';
   const active = [
     ...createdList,
@@ -177,18 +183,55 @@ export const bookingsHandlers: MockHandler[] = [
           reservation(
             id,
             { id: ev.id, title: ev.title, venue: String(ev.venue), city: 'Paris', startsAt: String(ev.startsAtIso), endsAt: String(ev.endsAtIso), address: p4 ? '14 rue de la Roquette, Paris 11e' : undefined },
-            (body.attendees ?? []).map((a) => ({ holder: a, price, type: 'Entry + 1 drink', paid: p4 && body.paymentMode === 'payAtVenue' ? false : null })),
+            // No online payment yet: tickets stay unpaid and are paid at the door.
+            (body.attendees ?? []).map((a) => ({ holder: a, price, type: 'Entry + 1 drink', paid: p4 ? false : null })),
             { ref: `GS-${id.slice(-6).toUpperCase()}`, mode: body.paymentMode === 'payAtVenue' ? 'payAtVenue' : 'payNow', p4 },
           ),
         );
         saveCreated();
       }
+      // POST /v1/reservations answers 200. Until Stripe exists a payNow booking is
+      // confirmed too, with unpaid tickets (paid at the door).
       return {
         reservationId: id,
-        status: p4 && body.paymentMode === 'payNow' ? 'awaitingPayment' : 'confirmed',
+        status: 'confirmed',
         totals: { totalTickets: qty, subtotalCents: qty * 1000, serviceFeeCents: p4 ? 0 : qty * 500, totalCents: qty * price, currency: 'EUR' },
-        ...(p4 ? { paymentMode: body.paymentMode ?? 'payNow', paymentStatus: 'unpaid' } : {}),
+        ...(p4
+          ? { bookingRef: `GS-${id.slice(-6).toUpperCase()}`, paymentMode: body.paymentMode ?? 'payNow', paymentStatus: 'unpaid', paymentDueAt: null, savingsCents: qty * 500 }
+          : {}),
       };
+    },
+  },
+  // L.4 cancel: only pay-at-venue bookings with no paid ticket (else 409).
+  {
+    method: 'POST',
+    path: /^\/v1\/reservations\/([^/]+)\/cancel$/,
+    handle: (r) => {
+      const id = r.params[0];
+      const mine = createdList.find((x) => x.id === id);
+      const fixed = [...data().active, ...data().past].find((x) => (x as Record<string, unknown>).id === id) as Record<string, unknown> | undefined;
+      const res = mine ?? fixed;
+      if (!res) return { status: 404, json: { error: { code: 'not_found', message: 'Not found' } } };
+      const paid = (res.tickets as Array<{ paymentStatus?: string }>).some((t) => t.paymentStatus === 'paid');
+      if (res.status === 'cancelled') return { status: 409, json: { error: { code: 'conflict', message: 'Reservation is already closed', details: { reason: 'already_closed' } } } };
+      if (res.paymentMode !== 'payAtVenue' || paid) return { status: 409, json: { error: { code: 'conflict', message: 'Only unpaid pay-at-venue bookings can be cancelled' } } };
+      if (!mine) return { status: 409, json: { error: { code: 'conflict', message: 'Preview: only bookings made in the preview can be cancelled' } } };
+      mine.status = 'cancelled';
+      mine.tickets = (mine.tickets as Array<Record<string, unknown>>).map((t) => ({ ...t, qrValue: null }));
+      saveCreated();
+      return mine;
+    },
+  },
+  // Route 153: showOnProfile (stored only).
+  {
+    method: 'PATCH',
+    path: /^\/v1\/reservations\/([^/]+)$/,
+    handle: (r) => {
+      const mine = createdList.find((x) => x.id === r.params[0]);
+      if (!mine) return { status: 404, json: { error: { code: 'not_found', message: 'Not found' } } };
+      mine.showOnProfile = !!(r.body as { showOnProfile?: boolean })?.showOnProfile;
+      saveCreated();
+      return mine;
     },
   },
   {
@@ -228,8 +271,18 @@ export const bookingsHandlers: MockHandler[] = [
     handle: () => {
       const ev = EVENTS.find((e) => e.id === 'e2');
       return flag('p4') === '1'
-        ? { ...ev, payAtVenueEnabled: true, maxTicketsPerOrder: 10, venue: { name: 'Le Caveau Bleu', addressLine1: '14 rue de la Roquette', city: 'Paris' } }
+        ? { ...ev, payAtVenueEnabled: true, maxTicketsPerOrder: 10, venueInfo: { name: 'Le Caveau Bleu', addressLine1: '14 rue de la Roquette', city: 'Paris' } }
         : ev;
+    },
+  },
+  // Indie Live (e7) allows paying at the venue with ?p4=1: a booking made there
+  // can be cancelled from the ticket screen (L.4).
+  {
+    method: 'GET',
+    path: /^\/v1\/events\/(e7)$/,
+    handle: () => {
+      const ev = EVENTS.find((e) => e.id === 'e7');
+      return flag('p4') === '1' ? { ...ev, payAtVenueEnabled: true, maxTicketsPerOrder: 10 } : ev;
     },
   },
   {
@@ -247,10 +300,27 @@ export const bookingsHandlers: MockHandler[] = [
 
 function hold(quantities: Record<string, number>): unknown {
   const qty = Object.values(quantities).reduce((a, b) => a + b, 0);
+  if (qty > 10) {
+    return { status: 422, json: { error: { code: 'max_per_order', message: 'Too many tickets for one order', details: { maxTicketsPerOrder: 10, requested: qty } } } };
+  }
+  // Same prices as the ticket types served for the event (e2 has a GoSwing sale price).
+  const price = (id: string): { unit: number; regular: number; door: number | null } =>
+    id === 'e2-tt1' ? { unit: 1000, regular: 1500, door: 1500 } : id.endsWith('-tt2') ? { unit: 1800, regular: 1800, door: null } : { unit: 1300, regular: 1300, door: null };
+  const lines = Object.entries(quantities)
+    .filter(([, q]) => q > 0)
+    .map(([ticketTypeId, quantity]) => {
+      const p = price(ticketTypeId);
+      return { ticketTypeId, quantity, unitPriceCents: p.unit, regularUnitPriceCents: p.regular, doorUnitPriceCents: p.door, lineTotalCents: p.unit * quantity };
+    });
+  const subtotal = lines.reduce((a, l) => a + l.lineTotalCents, 0);
+  const savings = lines.reduce((a, l) => {
+    const p = price(l.ticketTypeId);
+    return a + ((p.door ?? p.regular) - p.unit) * l.quantity;
+  }, 0);
   return {
     holdId: 'hold-1',
     expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
     quantities,
-    pricing: { lines: [], subtotalCents: qty * 1000, serviceFeeCents: 0, totalCents: qty * 1000, savingsCents: qty * 500, currency: 'EUR' },
+    pricing: { lines, subtotalCents: subtotal, serviceFeeCents: 0, totalCents: subtotal, savingsCents: savings, currency: 'EUR' },
   };
 }
