@@ -382,8 +382,8 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           ) : null}
           <StatsLine
             items={[
-              { value: compactCount(followers), label: t('discover.place.followers') },
-              { value: String(eventsThisMonth), label: t('discover.place.eventsThisMonth') },
+              { value: compactCount(followers), label: t('discover.place.followers', { count: followers }) },
+              { value: String(eventsThisMonth), label: t('discover.place.eventsThisMonth', { count: eventsThisMonth }) },
               rating != null ? { value: rating.toFixed(1), label: t('discover.place.rating'), star: true } : null,
             ]}
           />

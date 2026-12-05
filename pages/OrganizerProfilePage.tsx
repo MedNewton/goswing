@@ -270,7 +270,7 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
           <Text className="mt-1 text-[15px] text-subtle">{subtitle}</Text>
           <StatsLine
             items={[
-              stats ? { value: compactCount(Math.max(0, stats.followerCount + followerDelta)), label: t('discover.place.followers') } : null,
+              stats ? { value: compactCount(Math.max(0, stats.followerCount + followerDelta)), label: t('discover.place.followers', { count: Math.max(0, stats.followerCount + followerDelta) }) } : null,
               stats ? { value: compactCount(stats.eventCount), label: t('discover.organizer.eventsHosted') } : null,
               stats && stats.avgRating > 0 ? { value: stats.avgRating.toFixed(1), label: t('discover.place.rating'), star: true } : null,
             ]}

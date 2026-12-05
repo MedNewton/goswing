@@ -135,7 +135,7 @@ export default function ArtistPage({
           {artist ? (
             <StatsLine
               items={[
-                artist.followerCount != null ? { value: compactCount(artist.followerCount), label: t('discover.place.followers') } : null,
+                artist.followerCount != null ? { value: compactCount(artist.followerCount), label: t('discover.place.followers', { count: artist.followerCount }) } : null,
                 artist.gigsThisMonth != null ? { value: String(artist.gigsThisMonth), label: t('discover.artist.gigsThisMonth') } : null,
               ]}
             />
