@@ -146,6 +146,8 @@ export type ApiUserSettings = Readonly<{
   savePaymentInfo?: boolean | null;
   autoReloadWallet?: boolean | null;
   emailReceipts?: boolean | null;
+  /** App / email language (Phase 4 § K.7). */
+  language?: 'en' | 'fr' | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 }>;

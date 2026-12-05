@@ -146,9 +146,11 @@ export default function ProfileTab({ onBack }: Readonly<{ onBack?: () => void }>
               actionLabel={t('profile.home.cancelDeletion')}
               onAction={async () => {
                 try {
+                  // Route 170: null = not deployed (nothing was cancelled).
                   const res = await cancelDeletion();
-                  if (res) applyProfile(res);
-                  else applyProfile({ accountStatus: 'active', scheduledDeletionAt: null });
+                  if (res === null) throw new Error(t('profile.tryAgain'));
+                  applyProfile({ ...(res ?? {}), accountStatus: 'active', scheduledDeletionAt: null });
+                  void refetch();
                 } catch (e: unknown) {
                   Alert.alert(t('common.error'), e instanceof Error ? e.message : t('profile.tryAgain'));
                 }

@@ -10,6 +10,11 @@
 // The photo is uploaded through
 // route 169 (POST /v1/me/avatar) — a phone-local file URI is never sent as
 // avatarUrl. While that route is missing the screen says "coming soon".
+//
+// Odoo rules (live since 2026-12-05): the username is checked with route 168;
+// once set it can be changed but not removed; date of birth means age ≥ 16;
+// field rejections (400 validation_failed { field, reason }) show under the
+// field instead of the server's English message.
 import React, { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -20,7 +25,14 @@ import { gs } from '@/theme/colors';
 import { GsSheet } from '@/components/gs';
 import { useProfile } from '@/hooks/profile';
 import { ApiError } from '@/lib/api/client';
-import { checkUsername, deleteAvatar, uploadAvatar, type ProfilePatch, type UsernameAvailability } from '@/lib/api/profile';
+import {
+  checkUsername,
+  deleteAvatar,
+  profileFieldError,
+  uploadAvatar,
+  type ProfilePatch,
+  type UsernameAvailability,
+} from '@/lib/api/profile';
 import { checkUsernameWeb, hasGoswingWeb } from '@/lib/api/web';
 import { ProfileSaveError, USERNAME_MAX, isValidUsernameFormat } from '@/lib/profileClerk';
 import { Avatar, Card, ConfirmSheet, Field, Input, Loading, PageScaffold, Row, SectionTitle, Divider } from '@/screens/profile/components/ui';
@@ -28,6 +40,8 @@ import { Avatar, Card, ConfirmSheet, Field, Input, Loading, PageScaffold, Row, S
 type EditProfilePageProps = Readonly<{ onBack: () => void }>;
 
 const BIO_MAX = 150;
+/** § K.1 / N.10: GoSwing accounts are for people aged 16 or more. */
+const MIN_AGE = 16;
 
 /** Remembered for the session once the avatar route answered "not deployed". */
 let avatarUploadUnavailable = false;
@@ -46,6 +60,13 @@ function dmyToIso(dmy: string): string | null {
   if (d.getDate() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1) return null;
   return `${m[3]}-${m[2]}-${m[1]}`;
 }
+/** Age in whole years on the given day for a "YYYY-MM-DD" birth date. */
+function ageOn(iso: string, now = new Date()): number {
+  const [y, m, d] = iso.split('-').map(Number);
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age -= 1;
+  return age;
+}
 function maskDmy(text: string): string {
   const digits = text.replace(/\D/g, '').slice(0, 8);
   if (digits.length <= 2) return digits;
@@ -57,6 +78,7 @@ type UsernameState = Readonly<
   | { kind: 'idle' }
   | { kind: 'checking' }
   | { kind: 'invalid' }
+  | { kind: 'required' }
   | { kind: 'result'; value: UsernameAvailability }
   | { kind: 'unknown' }
 >;
@@ -76,6 +98,7 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
   const [saving, setSaving] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [dobServerError, setDobServerError] = useState<string | null>(null);
   const [usernameState, setUsernameState] = useState<UsernameState>({ kind: 'idle' });
 
   const [photoSheet, setPhotoSheet] = useState(false);
@@ -100,6 +123,10 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
   useEffect(() => {
     if (!sources.username) return;
     const u = username.trim().toLowerCase();
+    if (!u && extras.username && sources.username === 'odoo') {
+      setUsernameState({ kind: 'required' }); // Odoo: a username can be changed, not removed
+      return;
+    }
     if (!u || u === (extras.username ?? '')) {
       setUsernameState({ kind: 'idle' });
       return;
@@ -142,10 +169,15 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
   }, [profile, extras, support, name, city, phone, username, bio, dob]);
 
   const dirty = Object.keys(body).length > 0;
-  const dobInvalid = support.dateOfBirth && dob.length > 0 && !dmyToIso(dob);
+  const dobIso = dob ? dmyToIso(dob) : null;
+  const dobInvalid = support.dateOfBirth && dob.length > 0 && !dobIso;
+  const dobTooYoung = support.dateOfBirth && !!dobIso && dob !== isoToDmy(extras.dateOfBirth) && ageOn(dobIso) < MIN_AGE;
+  const dobHint = dobInvalid ? t('profile.edit.dobInvalid') : dobTooYoung ? t('profile.edit.dobTooYoung', { age: MIN_AGE }) : dobServerError;
   const usernameBlocked =
-    usernameState.kind === 'invalid' || (usernameState.kind === 'result' && !usernameState.value.available);
-  const canSave = dirty && !saving && !dobInvalid && !usernameBlocked && usernameState.kind !== 'checking';
+    usernameState.kind === 'invalid' ||
+    usernameState.kind === 'required' ||
+    (usernameState.kind === 'result' && !usernameState.value.available);
+  const canSave = dirty && !saving && !dobInvalid && !dobTooYoung && !usernameBlocked && usernameState.kind !== 'checking';
 
   const onSave = async (): Promise<void> => {
     if (!name.trim()) {
@@ -159,7 +191,19 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
       await patchProfile(body);
       onBack();
     } catch (e: unknown) {
-      if ((e instanceof ApiError && e.code === 'username_taken') || (e instanceof ProfileSaveError && e.kind === 'username_taken')) {
+      const fieldError = profileFieldError(e);
+      if (fieldError?.field === 'username' && fieldError.reason !== 'invalid') {
+        const reason = fieldError.reason === 'reserved' ? 'reserved' : 'taken';
+        setUsernameState({ kind: 'result', value: { username, available: false, reason } });
+      } else if (fieldError?.field === 'username') {
+        setUsernameState(username.trim() ? { kind: 'invalid' } : { kind: 'required' });
+      } else if (fieldError?.field === 'dateOfBirth') {
+        setDobServerError(
+          fieldError.reason === 'under_minimum_age' ? t('profile.edit.dobTooYoung', { age: MIN_AGE }) : t('profile.edit.dobInvalid'),
+        );
+      } else if (fieldError?.field === 'bio') {
+        setSaveError(t('profile.edit.bioTooLong', { max: BIO_MAX }));
+      } else if (e instanceof ProfileSaveError && e.kind === 'username_taken') {
         setUsernameState({ kind: 'result', value: { username, available: false, reason: 'taken' } });
       } else if (e instanceof ProfileSaveError && e.kind === 'username_invalid') {
         setUsernameState({ kind: 'invalid' });
@@ -177,6 +221,13 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
   const onBackPress = (): void => (dirty ? setDiscardOpen(true) : onBack());
 
   // ── Photo ──
+  const photoErrorText = (e: unknown): string => {
+    if (e instanceof ApiError && e.status === 415) return t('profile.edit.photoUnsupported');
+    if (e instanceof ApiError && e.status === 413) return t('profile.edit.photoTooLarge');
+    if (e instanceof ApiError && e.status > 0 && e.status < 500) return e.message || t('profile.edit.photoFailed');
+    return t('profile.edit.photoFailed');
+  };
+
   const pick = async (source: 'camera' | 'library'): Promise<void> => {
     setPhotoSheet(false);
     if (avatarUploadUnavailable) {
@@ -209,7 +260,7 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
       }
       applyProfile({ avatarUrl: res.avatarUrl });
     } catch (e: unknown) {
-      setPhotoNotice(e instanceof Error ? e.message : t('profile.edit.photoFailed'));
+      setPhotoNotice(photoErrorText(e));
     } finally {
       setPhotoBusy(false);
     }
@@ -223,7 +274,7 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
       if (done) applyProfile({ avatarUrl: null });
       else await patchProfile({ avatarUrl: null });
     } catch (e: unknown) {
-      setPhotoNotice(e instanceof Error ? e.message : t('profile.edit.photoFailed'));
+      setPhotoNotice(photoErrorText(e));
     } finally {
       setPhotoBusy(false);
     }
@@ -238,6 +289,8 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
         return { text: t('profile.edit.usernameChecking'), tone: 'muted', icon: <ActivityIndicator size="small" color={gs.violet} /> };
       case 'invalid':
         return { text: t('profile.edit.usernameRules'), tone: 'red', icon: <CircleX size={20} color={gs.danger} /> };
+      case 'required':
+        return { text: t('profile.edit.usernameRequired'), tone: 'red', icon: <CircleX size={20} color={gs.danger} /> };
       case 'result':
         if (usernameState.value.available)
           return { text: t('profile.edit.usernameAvailable', { username: u }), tone: 'green', icon: <CircleCheck size={20} color={gs.green} /> };
@@ -400,10 +453,13 @@ export default function EditProfilePage({ onBack }: EditProfilePageProps): React
                 />
               </Field>
               {support.dateOfBirth ? (
-                <Field label={t('profile.edit.dob')} hint={dobInvalid ? t('profile.edit.dobInvalid') : null} hintTone="red">
+                <Field label={t('profile.edit.dob')} hint={dobHint} hintTone="red">
                   <Input
                     value={dob}
-                    onChangeText={(v) => setDob(maskDmy(v))}
+                    onChangeText={(v) => {
+                      setDob(maskDmy(v));
+                      setDobServerError(null);
+                    }}
                     keyboardType="number-pad"
                     placeholder={t('profile.edit.dobPlaceholder')}
                     maxLength={10}

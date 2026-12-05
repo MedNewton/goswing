@@ -105,6 +105,15 @@ export const profileHandlers: MockHandler[] = [
     handle: (r) => {
       const body = (r.body ?? {}) as Record<string, unknown>;
       if (body.username === 'taken') return { status: 409, json: { error: { code: 'username_taken', message: 'Username already in use' } } };
+      // Same rejections as the live server (400 validation_failed { field, reason }).
+      const invalid = (field: string, reason: string, message: string): MockResult => ({
+        status: 400,
+        json: { error: { code: 'validation_failed', message, details: { field, reason } } },
+      });
+      if ('username' in body && !body.username && profile.username) return invalid('username', 'invalid', 'username cannot be removed');
+      if (body.username === 'admin' || body.username === 'goswing') return invalid('username', 'reserved', 'This username is reserved');
+      if (typeof body.dateOfBirth === 'string' && Date.now() - Date.parse(body.dateOfBirth) < 16 * 365.25 * 86400_000)
+        return invalid('dateOfBirth', 'under_minimum_age', 'You must be at least 16 years old');
       profile = { ...profile, ...body };
       return profile;
     },
