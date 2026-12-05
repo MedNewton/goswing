@@ -45,7 +45,7 @@ import { createEventReview, getMyReviewForEvent } from '@/lib/supabase/reviews';
 import { createEventStory, getMyStoryForEvent, getStoriesWithUserInfo, type EventStoryWithUser } from '@/lib/supabase/stories';
 import { effectivePriceCents, getEventGallery, getEventWithExtras, getTicketOffers, NO_EXTRAS, type EventExtras, type MediaItem, type TicketOffer } from '@/lib/api/discover';
 import { getVenue, type Venue } from '@/lib/api/venues';
-import { getEventLineup, setArtistFollow, type LineupItem } from '@/lib/api/artists';
+import { getEventLineup, lineupFromPreview, setArtistFollow, type LineupItem } from '@/lib/api/artists';
 import { useAppNav } from '@/navigation/AppNav';
 import { ApiError } from '@/lib/api/client';
 import { useEvents } from '@/providers/EventsProvider';
@@ -239,7 +239,10 @@ export default function EventDetailsPage({
     );
     getEventAccess({ eventId: id }).then((a) => !off && setAccess(a), () => {});
     getEventGallery(id).then((g) => !off && setGallery(g), () => {});
-    getEventLineup(id).then((l) => !off && setLineup(l), () => !off && setLineup(null));
+    // Seed from the event's lineupPreview (§ C.2) so the section shows at once
+    // and survives a failed /lineup call; the full line-up replaces it.
+    setLineup(lineupFromPreview(ev.lineupPreview));
+    getEventLineup(id).then((l) => !off && setLineup((cur) => l ?? cur), () => {});
     getMyReviewForEvent(id).then((r) => !off && setHasReviewed(!!r), () => {});
     getMyStoryForEvent(id).then((s) => !off && setHasStory(!!s), () => {});
     getEventMusic(id).then((m) => !off && setMusic(m), () => {});

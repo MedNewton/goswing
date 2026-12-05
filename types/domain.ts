@@ -206,6 +206,15 @@ export type Event = Readonly<{
   approvalMode?: string;
   sharingEnabled?: boolean;
   policies?: ReadonlyArray<unknown>;
+  /** Phase 4 § C.2: up to 3 artists, headliners first. undefined = not sent (older API). */
+  lineupPreview?: ReadonlyArray<LineupPreviewArtist>;
+}>;
+
+export type LineupPreviewArtist = Readonly<{
+  artistId: string;
+  name: string;
+  avatarUrl: string | null;
+  isHeadliner: boolean;
 }>;
 
 // =====================================================
