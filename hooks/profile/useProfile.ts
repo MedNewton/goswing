@@ -10,6 +10,10 @@
 // username = Clerk `user.username` (only with EXPO_PUBLIC_CLERK_USERNAME=1),
 // bio / date of birth = Clerk `user.unsafeMetadata`. `sources` says which, and
 // patchProfile() sends each field to the right place.
+//
+// Since 2026-12-05 the Odoo profile returns all three keys. A bio / date of
+// birth saved earlier in Clerk metadata is copied to Odoo once (when the Odoo
+// value is empty) and then removed from Clerk, so nothing is lost.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useUser } from '@clerk/clerk-expo';
@@ -90,6 +94,9 @@ function setShared(raw: ApiProfileV4 | null): void {
   store.raw = raw;
   emit();
 }
+
+/** Users whose Clerk bio / date of birth were already carried over this session. */
+const migrated = new Set<string>();
 
 export function useProfile(): UseProfileReturn {
   const { user: clerkUser } = useUser();
@@ -275,6 +282,35 @@ export function useProfile(): UseProfileReturn {
   const profile = useMemo(() => (raw ? mapProfile(raw) : null), [raw, mapProfile]);
   const clerkUsername = clerkUser?.username ?? null;
   const clerkMeta = readClerkProfileMeta(clerkUser?.unsafeMetadata);
+
+  // One-time carry-over of the Clerk-stored bio / date of birth to Odoo.
+  useEffect(() => {
+    if (!raw || !userId || !clerkUser || migrated.has(userId)) return;
+    const body: { bio?: string; dateOfBirth?: string } = {};
+    if (sources.bio === 'odoo' && !raw.bio && clerkMeta.bio) body.bio = clerkMeta.bio.slice(0, 150);
+    if (sources.dateOfBirth === 'odoo' && !raw.dateOfBirth && clerkMeta.dateOfBirth) body.dateOfBirth = clerkMeta.dateOfBirth;
+    const clearKeys = {
+      ...(sources.bio === 'odoo' && clerkMeta.bio ? { bio: null } : {}),
+      ...(sources.dateOfBirth === 'odoo' && clerkMeta.dateOfBirth ? { dateOfBirth: null } : {}),
+    };
+    if (!Object.keys(clearKeys).length) return;
+    migrated.add(userId);
+    void (async () => {
+      try {
+        if (Object.keys(body).length) {
+          // A date of birth Odoo refuses (under 16, bad date) is dropped; the bio still moves.
+          const next = await profileApi.patchProfile(body).catch(async (e: unknown) => {
+            if (!body.dateOfBirth || profileApi.profileFieldError(e)?.field !== 'dateOfBirth') throw e;
+            return body.bio ? profileApi.patchProfile({ bio: body.bio }) : null;
+          });
+          if (next) setShared({ ...(store.raw ?? {}), ...next } as ApiProfileV4);
+        }
+        await clerkUser.update({ unsafeMetadata: mergeClerkProfileMeta(clerkUser.unsafeMetadata, clearKeys) });
+      } catch {
+        migrated.delete(userId); // try again next time
+      }
+    })();
+  }, [raw, userId, clerkUser, sources.bio, sources.dateOfBirth, clerkMeta.bio, clerkMeta.dateOfBirth]);
   const extras = useMemo<ProfileExtras>(
     () => ({
       username: sources.username === 'odoo' ? (raw?.username ?? null) : sources.username === 'clerk' ? clerkUsername : null,

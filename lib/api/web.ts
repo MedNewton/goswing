@@ -4,6 +4,11 @@
 //   GET {WEB}/api/mobile/places/photo      — Google photo bytes
 //   GET {WEB}/api/mobile/usernames/:name   — username availability
 //
+// The username route only serves usernames kept in Clerk
+// (EXPO_PUBLIC_CLERK_USERNAME=1 while the Odoo profile has no `username`).
+// Odoo usernames — the normal case since 2026-12-05 — are checked with Odoo
+// route 168 (lib/api/profile.ts checkUsername), see pages/Editprofilepage.tsx.
+//
 // {WEB} comes from EXPO_PUBLIC_GOSWING_WEB_URL (no trailing slash), set in
 // .env to https://www.gooswing.com. When it is unset every caller here
 // resolves to null and the app falls back (no Google details or nearby places,

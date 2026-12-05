@@ -33,7 +33,7 @@ import { gs } from '@/theme/colors';
 import { GsButton, GsSheet, StatusChip } from '@/components/gs';
 import { useAuth } from '@/providers/AuthProvider';
 import { useLoginHistory, useProfile, useSettings } from '@/hooks/profile';
-import { requestDataExport } from '@/lib/api/profile';
+import { isExportAlreadyOpen, requestDataExport } from '@/lib/api/profile';
 import {
   Card,
   ConfirmSheet,
@@ -238,15 +238,24 @@ export default function AccountSettingsPage({ onBack }: AccountSettingsPageProps
 
   const [historyOpen, setHistoryOpen] = useState(false);
 
-  // ── Data export (route 171) ──
-  const [exportState, setExportState] = useState<'idle' | 'busy' | 'sent' | 'soon' | 'error'>('idle');
+  // ── Data export (route 171: 202 { requestId, estimatedReadyAt }, 409 while one is open) ──
+  const [exportState, setExportState] = useState<'idle' | 'busy' | 'sent' | 'pending' | 'soon' | 'error'>('idle');
   const [exportError, setExportError] = useState<string | null>(null);
+  const [exportReadyBy, setExportReadyBy] = useState<string | null>(null);
   const onExport = async (): Promise<void> => {
     try {
       setExportState('busy');
       const res = await requestDataExport();
+      const ready = res?.estimatedReadyAt ? new Date(res.estimatedReadyAt) : null;
+      setExportReadyBy(
+        ready && !Number.isNaN(ready.getTime()) ? ready.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' }) : null,
+      );
       setExportState(res ? 'sent' : 'soon');
     } catch (e: unknown) {
+      if (isExportAlreadyOpen(e)) {
+        setExportState('pending');
+        return;
+      }
       setExportError(e instanceof Error ? e.message : t('profile.tryAgain'));
       setExportState('error');
     }
@@ -490,14 +499,18 @@ export default function AccountSettingsPage({ onBack }: AccountSettingsPageProps
           title={t('profile.acct.download')}
           subtitle={
             exportState === 'sent'
-              ? t('profile.acct.downloadSent')
-              : exportState === 'soon'
-                ? t('profile.acct.downloadSoon')
-                : exportState === 'error'
-                  ? exportError
-                  : t('profile.acct.downloadSub')
+              ? exportReadyBy
+                ? t('profile.acct.downloadSentBy', { date: exportReadyBy })
+                : t('profile.acct.downloadSent')
+              : exportState === 'pending'
+                ? t('profile.acct.downloadPending')
+                : exportState === 'soon'
+                  ? t('profile.acct.downloadSoon')
+                  : exportState === 'error'
+                    ? exportError
+                    : t('profile.acct.downloadSub')
           }
-          onPress={exportState === 'busy' || exportState === 'sent' ? undefined : () => void onExport()}
+          onPress={exportState === 'busy' || exportState === 'sent' || exportState === 'pending' ? undefined : () => void onExport()}
           right={exportState === 'busy' ? <ActivityIndicator color={gs.violet} /> : null}
         />
         <Divider />
