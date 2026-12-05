@@ -254,6 +254,8 @@ export default function CheckoutPage({
       : 0);
   const savingsCents = pricing?.savingsCents ?? localSavings;
   const totalCents = pricing?.totalCents ?? subtotalCents + feeCents;
+  /** Unit price for the overview: the hold's line when priced by the server. */
+  const unitCents = (tt: TicketType): number => pricing?.lines.find((l) => l.ticketTypeId === tt.id)?.unitPriceCents ?? effectivePriceCents(tt);
 
   // ── holders ──
   const slots = useMemo<ReadonlyArray<Slot>>(() => {
@@ -703,8 +705,8 @@ export default function CheckoutPage({
                 .map((tt) => (
                   <Row
                     key={tt.id}
-                    label={`${types.length > 1 ? `${tt.name} · ` : ''}${t('bookings.co.line', { count: quantities[tt.id], price: fmt(effectivePriceCents(tt)) })}`}
-                    value={fmt((quantities[tt.id] ?? 0) * effectivePriceCents(tt))}
+                    label={`${types.length > 1 ? `${tt.name} · ` : ''}${t('bookings.co.line', { count: quantities[tt.id], price: fmt(unitCents(tt)) })}`}
+                    value={fmt((quantities[tt.id] ?? 0) * unitCents(tt))}
                   />
                 ))}
               <Row label={t('bookings.co.fee')} value={feeCents === 0 ? t('bookings.co.free') : fmt(feeCents)} valueColor={feeCents === 0 ? gs.green : undefined} />
