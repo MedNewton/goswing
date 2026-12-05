@@ -372,9 +372,12 @@ export default function CheckoutPage({
         if (!created.current && h) {
           const book = async (holdId: string, paymentMode: PayMode) =>
             createBooking({ eventId, quantities: qty, attendees, billing, phase4: { holdId, paymentMode } }, idemKey.current);
+          // A free booking ignores the mode, but only "pay at the venue" ones can be
+          // cancelled (POST …/cancel answers 409 not_pay_at_venue otherwise).
+          const bookMode: PayMode = totalCents === 0 ? 'payAtVenue' : payMode;
           let res;
           try {
-            res = await book(h.holdId, payMode);
+            res = await book(h.holdId, bookMode);
           } catch (e) {
             const code = checkoutErrorCode(e);
             if (code === 'hold_expired') {
@@ -383,7 +386,7 @@ export default function CheckoutPage({
               const again = await syncHold(qty);
               if (!again) return;
               idemKey.current = idempotencyKey();
-              res = await book(again.holdId, payMode);
+              res = await book(again.holdId, bookMode);
             } else if (code === 'pay_at_venue_disabled' && !ONLINE_PAYMENTS_LIVE) {
               idemKey.current = idempotencyKey();
               res = await book(h.holdId, 'payNow');

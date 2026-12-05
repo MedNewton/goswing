@@ -499,7 +499,7 @@ export default function EventDetailsPage({
                 }
               />
               <Text className="text-[16px] text-muted">
-                <Text className="font-extrabold text-ink">{compactCount(going)}</Text> {t('discover.event.peopleGoing')}
+                <Text className="font-extrabold text-ink">{compactCount(going)}</Text> {t('discover.event.peopleGoing', { count: going })}
               </Text>
             </View>
           ) : null}

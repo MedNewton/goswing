@@ -260,7 +260,8 @@ const en: Record<string, string> = {
   // Event page
   'discover.event.viewStories_one': 'View {{count}} story',
   'discover.event.viewStories_other': 'View {{count}} stories',
-  'discover.event.peopleGoing': 'people going',
+  'discover.event.peopleGoing_one': 'person going',
+  'discover.event.peopleGoing_other': 'people going',
   'discover.event.cancelledBanner': 'This event has been cancelled.',
   'discover.event.readMore': 'Read more',
   'discover.event.readLess': 'Show less',
@@ -556,7 +557,8 @@ const fr: Record<string, string> = {
 
   'discover.event.viewStories_one': 'Voir {{count}} story',
   'discover.event.viewStories_other': 'Voir {{count}} stories',
-  'discover.event.peopleGoing': 'participants',
+  'discover.event.peopleGoing_one': 'participant',
+  'discover.event.peopleGoing_other': 'participants',
   'discover.event.cancelledBanner': 'Cet événement a été annulé.',
   'discover.event.readMore': 'Lire la suite',
   'discover.event.readLess': 'Réduire',
