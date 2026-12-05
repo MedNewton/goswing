@@ -54,6 +54,8 @@ import { gs } from '@/theme/colors';
 import { compactCount, dateRangeLabel, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isLiveNow, isPast, timeRangeLabel } from '@/lib/format';
 
 import ReviewModal from '@/components/event/ReviewModal';
+import EventReviewsSection from '@/components/event/EventReviewsSection';
+import { reviewErrorKind, reviewErrorMessage } from '@/lib/api/reviews';
 import SuggestSongsModal from '@/components/event/SuggestSongsModal';
 import VoteSongsSheet from '@/components/event/VoteSongsSheet';
 import { allowsSuggest, allowsVote, getEventMusic, type EventMusic } from '@/lib/api/music';
@@ -754,6 +756,9 @@ export default function EventDetailsPage({
             </>
           ) : null}
 
+          {/* Reviews (route 158) */}
+          <EventReviewsSection eventId={id} eventTitle={ev.title} hasReviewed={hasReviewed} onReviewed={() => setHasReviewed(true)} />
+
           {/* Location */}
           {ev.location || address ? (
             <>
@@ -896,7 +901,11 @@ export default function EventDetailsPage({
             setReviewOpen(false);
             Alert.alert(t('eventDetails.thanksTitle'), t('eventDetails.thanksMessage'));
           } catch (e: unknown) {
-            Alert.alert(t('eventDetails.couldNotSubmitReview'), e instanceof Error ? e.message : String(e));
+            // 409 conflict: already reviewed; 403 review_not_eligible: no past booking.
+            const kind = reviewErrorKind(e);
+            if (kind === 'already_reviewed') setHasReviewed(true);
+            if (kind === 'already_reviewed' || kind === 'not_eligible') setReviewOpen(false);
+            Alert.alert(t('eventDetails.couldNotSubmitReview'), reviewErrorMessage(e, t));
           } finally {
             setReviewSubmitting(false);
           }
