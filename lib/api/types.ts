@@ -485,6 +485,12 @@ export type ApiMyReviewsResponse = Readonly<{
     draftCount?: number | null;
     averageRating?: number | null;
   }> | null;
+  /** Phase 4 § I.6 (replaces `totals`). */
+  stats?: Readonly<{
+    count?: number | null;
+    averageGiven?: number | null;
+    helpfulReceived?: number | null;
+  }> | null;
   nextCursor?: string | null;
   hasMore?: boolean;
 }>;

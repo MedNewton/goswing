@@ -101,15 +101,21 @@ export async function getMyReviews(): Promise<UserReviewsResult> {
   const published = all.filter((r) => !r.isDraft);
   const drafts = all.filter((r) => r.isDraft);
 
+  // Phase 4 `stats` first, then the Phase 2 `totals`.
+  const stats = res.stats ?? null;
   const totals = res.totals ?? null;
   const totalCount =
-    typeof totals?.publishedCount === 'number'
-      ? totals.publishedCount
-      : published.length;
+    typeof stats?.count === 'number'
+      ? stats.count
+      : typeof totals?.publishedCount === 'number'
+        ? totals.publishedCount
+        : published.length;
   const averageRating =
-    typeof totals?.averageRating === 'number'
-      ? totals.averageRating
-      : published.length > 0
+    typeof stats?.averageGiven === 'number'
+      ? stats.averageGiven
+      : typeof totals?.averageRating === 'number'
+        ? totals.averageRating
+        : published.length > 0
         ? published.reduce((acc, r) => acc + r.rating, 0) / published.length
         : 0;
 
