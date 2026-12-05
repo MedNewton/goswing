@@ -204,7 +204,9 @@ function mapTickets(
     const no = int(t.ticketNo) || i + 1;
     const item = itemById.get(String(t.reservationItemId ?? '')) ?? null;
     const fallback = buildTicketQr({ reservationId, ticketId: String(t.id), ticketNo: no, ticketCode: t.ticketCode ?? null });
-    const caption = trim(t.qrCaption) || trim(t.ticketCode);
+    // `qrCaption` is the text to print under the QR. `ticketCode` is an internal
+    // 32-character id (sent once cancelled, when the caption is gone): not shown.
+    const caption = trim(t.qrCaption);
     return {
       id: String(t.id),
       no,
