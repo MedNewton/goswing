@@ -10,9 +10,8 @@
 // when it fails, e.g. signed out. Every § D.1 field (rating, price level,
 // hours, open status, amenities…) is OPTIONAL: the UI shows it only when sent.
 //
-// Phase 4 routes (not live yet; 404/501 → "not available"):
-//   GET  /v1/venues/:id/reviews           (route 157)
-//   POST /v1/venues/:id/reviews           (route 155)
+// Phase 4 routes (404/501 → "not available"):
+//   POST /v1/venues/:id/reviews           (route 155; reading reviews: lib/api/reviews.ts)
 //   PUT/DELETE /v1/me/followed-venues/:id (routes 133–134)
 import { ApiError, getBoundApiCall } from './client';
 
@@ -75,22 +74,6 @@ export type VenueEvent = Readonly<{
   priceLabel: string | null;
   basePrice: number | null;
   venue: string | null;
-}>;
-
-export type VenueReview = Readonly<{
-  id: string;
-  rating: number;
-  comment: string | null;
-  createdAt: string | null;
-  authorName: string;
-  authorAvatarUrl: string | null;
-  adminReply: string | null;
-  helpfulCount: number;
-}>;
-
-export type VenueReviews = Readonly<{
-  summary: Readonly<{ average: number; count: number; breakdown: Readonly<Record<string, number>> }> | null;
-  items: ReadonlyArray<VenueReview>;
 }>;
 
 // ---------------------------------------------------------------------------
@@ -281,40 +264,6 @@ export async function getSimilarVenues(id: string, origin?: { lat: number; lng: 
 // ---------------------------------------------------------------------------
 // Phase 4 routes — null means "not available yet"
 // ---------------------------------------------------------------------------
-
-/** Route 157. null when the route is not deployed. */
-export async function getVenueReviews(id: string): Promise<VenueReviews | null> {
-  try {
-    const raw = await getBoundApiCall()<Raw>(`/v1/venues/${encodeURIComponent(id)}/reviews`);
-    const s = (raw?.summary ?? null) as Raw | null;
-    return {
-      summary:
-        s && num(s.count) != null
-          ? {
-              average: num(s.average) ?? 0,
-              count: num(s.count) ?? 0,
-              breakdown: (s.breakdown && typeof s.breakdown === 'object' ? s.breakdown : {}) as Record<string, number>,
-            }
-          : null,
-      items: listOf(raw).map((r) => {
-        const author = (r.author ?? {}) as Raw;
-        return {
-          id: String(r.id ?? ''),
-          rating: num(r.rating) ?? 0,
-          comment: str(r.comment),
-          createdAt: str(r.createdAt),
-          authorName: str(author.displayName) ?? str(r.userName) ?? '—',
-          authorAvatarUrl: str(author.avatarUrl),
-          adminReply: str(r.adminReply),
-          helpfulCount: num(r.helpfulCount) ?? 0,
-        };
-      }),
-    };
-  } catch (e) {
-    if (isUnavailable(e)) return null;
-    throw e;
-  }
-}
 
 /** Route 155. */
 export async function postVenueReview(
