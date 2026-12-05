@@ -228,8 +228,16 @@ export type ApiMyReviewsV4 = Readonly<{
   hasMore?: boolean;
 }>;
 
-export function getMyReviews(): Promise<ApiMyReviewsV4> {
-  return call()<ApiMyReviewsV4>('/v1/me/reviews', { query: { limit: 100 } });
+/** All of the user's reviews (follows `nextCursor`, at most 5 pages of 100). */
+export async function getMyReviews(): Promise<ApiMyReviewsV4> {
+  const first = await call()<ApiMyReviewsV4>('/v1/me/reviews', { query: { limit: 100 } });
+  let items = [...(first.items ?? [])];
+  let page: ApiMyReviewsV4 = first;
+  for (let i = 1; i < 5 && page.hasMore && page.nextCursor; i++) {
+    page = await call()<ApiMyReviewsV4>('/v1/me/reviews', { query: { limit: 100, cursor: page.nextCursor } });
+    items = [...items, ...(page.items ?? [])];
+  }
+  return { ...first, items, nextCursor: page.nextCursor ?? null, hasMore: !!page.hasMore };
 }
 
 export function updateReview(id: string, body: { rating?: number; comment?: string | null }): Promise<unknown> {
