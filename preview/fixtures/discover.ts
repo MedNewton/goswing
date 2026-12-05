@@ -5,6 +5,9 @@ import type { MockHandler } from '../api/router';
 import { EVENTS } from './core';
 import { at, inHours } from './time';
 
+/** Live shape of a review list with no review (routes 157 / 158, organizer reviews). */
+const EMPTY_REVIEWS = { summary: { average: 0, count: 0, breakdown: { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 } }, items: [], nextCursor: null, hasMore: false };
+
 type V = Record<string, unknown> & { id: string; name: string };
 
 const H = (opens: string, closes: string, days: number[] = [0, 1, 2, 3, 4, 5, 6]) => days.map((day) => ({ day, opens, closes }));
@@ -177,27 +180,45 @@ export const discoverHandlers: MockHandler[] = [
         ? {
             summary: { average: 4.8, count: 412, breakdown: { 5: 330, 4: 60, 3: 14, 2: 5, 1: 3 } },
             items: [
-              { id: 'rv1', rating: 5, comment: 'Best jazz cellar in the 11th. Book early, it fills up fast.', createdAt: at(-3, 22), author: { displayName: 'Inès R.', avatarUrl: null }, helpfulCount: 12, adminReply: null },
-              { id: 'rv2', rating: 4, comment: 'Great quartet, cocktails a bit pricey.', createdAt: at(-10, 22), author: { displayName: 'Samir L.', avatarUrl: null }, helpfulCount: 3, adminReply: 'Thanks Samir! Happy hour runs until 21:00.' },
+              { id: 'rv1', rating: 5, comment: 'Best jazz cellar in the 11th. Book early, it fills up fast.', createdAt: at(-3, 22), author: { displayName: 'Inès R.', avatarUrl: null }, helpfulCount: 12, isHelpfulByMe: false, adminReply: null },
+              { id: 'rv2', rating: 4, comment: 'Great quartet, cocktails a bit pricey.', createdAt: at(-10, 22), author: { displayName: 'Samir L.', avatarUrl: null }, helpfulCount: 3, isHelpfulByMe: true, adminReply: 'Thanks Samir! Happy hour runs until 21:00.' },
             ],
             nextCursor: null,
             hasMore: false,
           }
-        : { summary: { average: 0, count: 0, breakdown: {} }, items: [], nextCursor: null, hasMore: false },
+        : EMPTY_REVIEWS,
   },
+  // Route 158 — "Soirée Jazz Live" (e2) has reviews; other events none (as on the live server today).
+  {
+    method: 'GET',
+    path: /^\/v1\/events\/([^/]+)\/reviews$/,
+    handle: (r) =>
+      r.params[0] === 'e2'
+        ? {
+            summary: { average: 4.5, count: 2, breakdown: { '5': 1, '4': 1, '3': 0, '2': 0, '1': 0 } },
+            items: [
+              { id: 'erv1', rating: 5, comment: 'The quartet was on fire, great sound in the cellar.', createdAt: at(-6, 23), author: { displayName: 'Léa M.', avatarUrl: null }, helpfulCount: 4, isHelpfulByMe: false, adminReply: null },
+              { id: 'erv2', rating: 4, comment: 'Lovely night, a bit crowded near the bar.', createdAt: at(-7, 23), author: { displayName: 'Hugo P.', avatarUrl: null }, helpfulCount: 0, isHelpfulByMe: false, adminReply: 'Thanks Hugo, a second bar opens next month!' },
+            ],
+            nextCursor: null,
+            hasMore: false,
+          }
+        : EMPTY_REVIEWS,
+  },
+  // Route 159 — "rv1" plays the user's own review (403).
+  {
+    method: 'PUT',
+    path: /^\/v1\/reviews\/([^/]+)\/helpful$/,
+    handle: (r) =>
+      r.params[0] === 'rv1' ? { status: 403, json: { error: { code: 'forbidden', message: 'Cannot mark your own review' } } } : { helpfulCount: r.params[0] === 'rv2' ? 3 : 5, isHelpfulByMe: true },
+  },
+  { method: 'DELETE', path: /^\/v1\/reviews\/([^/]+)\/helpful$/, handle: (r) => ({ helpfulCount: r.params[0] === 'rv2' ? 2 : 4, isHelpfulByMe: false }) },
   { method: 'POST', path: /^\/v1\/venues\/([^/]+)\/reviews$/, handle: (r) => ({ status: 201, json: { id: 'rv-new', ...(r.body as object) } }) },
   { method: 'PUT', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: true, followerCount: 3101 }) },
   { method: 'PUT', path: /^\/v1\/me\/venue-alerts\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], notifyNewEvents: true }) },
   { method: 'DELETE', path: /^\/v1\/me\/venue-alerts\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], notifyNewEvents: false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: false, followerCount: 3099 }) },
-  {
-    method: 'GET',
-    path: /^\/v1\/me\/review-eligibility$/,
-    handle: (r) =>
-      r.query.get('targetId') === 'v-caveau'
-        ? { items: [{ targetType: 'venue', targetId: 'v-caveau', targetName: 'Le Caveau Bleu', imageUrl: null, reservationId: 'r-old', visitDate: at(-13, 21), eventTitle: 'Soirée Jazz Live', reviewed: false }] }
-        : { items: [] },
-  },
+  // Review eligibility (route 154): preview/fixtures/profile.ts, filtered by targetType / targetId.
 
   // Artists (Phase 4).
   {
@@ -244,6 +265,7 @@ export const discoverHandlers: MockHandler[] = [
     method: 'GET',
     path: /^\/v1\/organizers\/([^/]+)\/reviews$/,
     handle: () => ({
+      summary: { average: 4.5, count: 2, breakdown: { '5': 1, '4': 1, '3': 0, '2': 0, '1': 0 } },
       items: [
         { id: 'or1', userId: 'u1', userName: 'Karim L.', userAvatarUrl: null, rating: 5, comment: 'Always a great crowd and on-time doors.', eventId: 'e1', eventTitle: 'Deep House Session', createdAt: at(-4, 12) },
         { id: 'or2', userId: 'u2', userName: 'Julie V.', userAvatarUrl: null, rating: 4, comment: 'Good sound, long queue at the cloakroom.', eventId: 'e8', eventTitle: 'Student Night', createdAt: at(-15, 12) },

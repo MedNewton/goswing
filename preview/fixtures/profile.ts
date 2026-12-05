@@ -152,12 +152,15 @@ export const profileHandlers: MockHandler[] = [
   {
     method: 'GET',
     path: /^\/v1\/me\/review-eligibility$/,
-    handle: p4(() => ({
-      items: [
-        { targetType: 'event', targetId: 'e2', targetName: 'Soirée Jazz Live', imageUrl: null, reservationId: 'res-9', visitDate: daysAgo(5), eventTitle: 'Soirée Jazz Live', reviewed: false },
-        { targetType: 'venue', targetId: 'venue-e1', targetName: 'Studio Neuf', imageUrl: null, reservationId: 'res-8', visitDate: daysAgo(12), eventTitle: 'Deep House Session', reviewed: false },
-      ],
-    })),
+    // Filters like the live route: an empty list for a target means "only guests who booked can review".
+    handle: (r) =>
+      p4(() => ({
+        items: [
+          { targetType: 'event', targetId: 'e2', targetName: 'Soirée Jazz Live', imageUrl: null, reservationId: 'res-9', visitDate: daysAgo(5), eventTitle: 'Soirée Jazz Live', reviewed: false },
+          { targetType: 'venue', targetId: 'venue-e1', targetName: 'Studio Neuf', imageUrl: null, reservationId: 'res-8', visitDate: daysAgo(12), eventTitle: 'Deep House Session', reviewed: false },
+          { targetType: 'venue', targetId: 'v-caveau', targetName: 'Le Caveau Bleu', imageUrl: null, reservationId: 'r-old', visitDate: daysAgo(13), eventTitle: 'Soirée Jazz Live', reviewed: false },
+        ].filter((i) => (!r.query.get('targetType') || i.targetType === r.query.get('targetType')) && (!r.query.get('targetId') || i.targetId === r.query.get('targetId'))),
+      }))(),
   },
   {
     method: 'PATCH',
