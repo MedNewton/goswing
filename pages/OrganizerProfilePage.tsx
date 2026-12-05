@@ -2,10 +2,11 @@
 //
 // Header (cover, logo, verified, city, followers, events hosted, rating),
 // Follow (organizer follow API), tabs Upcoming / Posts / Reviews / About.
-// Data: GET /v1/organizers/:id, /events?when=upcoming, /reviews, and the
-// organizer posts (spec § Q.7 route 208, falling back to the gallery).
-// "Write a review" appears only when review eligibility (Phase 4 route 154)
-// lists a visit the user has not reviewed.
+// Data: GET /v1/organizers/:id, /events?when=upcoming, /reviews (with the
+// Phase 4 § I.4 summary, "Helpful" votes and paging), and the organizer posts
+// (spec § Q.7 route 208, falling back to the gallery). "Write a review"
+// appears only when review eligibility (Phase 4 route 154) lists a visit the
+// user has not reviewed.
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Linking, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -21,27 +22,26 @@ import {
   followOrganizer,
   getOrganizerById,
   getOrganizerEvents,
-  getOrganizerReviews,
   unfollowOrganizer,
   type OrganizerEvent,
-  type OrganizerReview,
   type OrganizerWithStats,
 } from '@/lib/supabase/organizers';
 import { getReviewEligibility, postOrganizerReview, type ReviewVisit } from '@/lib/api/discover';
+import { reviewErrorKind, reviewErrorMessage } from '@/lib/api/reviews';
+import { useTargetReviews } from '@/hooks/useTargetReviews';
 import {
   BlockTitle,
   Card,
   DetailCover,
   InfoRow,
   KindChip,
-  RatingSummary,
-  ReviewItem,
   RingAvatar,
   StatsLine,
   UnderlineTabs,
 } from '@/screens/discover/components/DetailParts';
 import { EventDateRow } from '@/screens/discover/components/EventCards';
 import WriteReviewSheet from '@/screens/discover/components/WriteReviewSheet';
+import ReviewsList from '@/screens/discover/components/ReviewsList';
 import { plainText, shareText } from '@/screens/discover/lib/places';
 
 type Tab = 'upcoming' | 'posts' | 'reviews' | 'about';
@@ -76,7 +76,9 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
   const [upcoming, setUpcoming] = useState<Loadable<OrganizerEvent>>(EMPTY);
   const [posts, setPosts] = useState<Loadable<SocialPost>>(EMPTY);
   const [viewerAt, setViewerAt] = useState<number | null>(null);
-  const [reviews, setReviews] = useState<Loadable<OrganizerReview>>(EMPTY);
+  // Reviews load the first time the tab opens, then stay.
+  const [reviewsWanted, setReviewsWanted] = useState(false);
+  const reviews = useTargetReviews('organizer', organizerId, { enabled: reviewsWanted && !!organizerId });
   const [visits, setVisits] = useState<ReadonlyArray<ReviewVisit> | null>(null);
   const [writeOpen, setWriteOpen] = useState(false);
 
@@ -126,16 +128,6 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
     }
   }, [organizerId, organizerName]);
 
-  const loadReviews = useCallback(async () => {
-    setReviews((s) => ({ ...s, loading: true }));
-    try {
-      const items = await getOrganizerReviews(organizerId);
-      setReviews({ items, loaded: true, loading: false });
-    } catch {
-      setReviews((s) => ({ ...s, loaded: true, loading: false }));
-    }
-  }, [organizerId]);
-
   useEffect(() => {
     void loadOrganizer();
     void loadUpcoming();
@@ -144,17 +136,17 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
 
   useEffect(() => {
     if (tab === 'posts' && !posts.loaded && !posts.loading) void loadPosts();
-    if (tab === 'reviews' && !reviews.loaded && !reviews.loading) void loadReviews();
-  }, [tab, posts.loaded, posts.loading, reviews.loaded, reviews.loading, loadPosts, loadReviews]);
+    if (tab === 'reviews') setReviewsWanted(true);
+  }, [tab, posts.loaded, posts.loading, loadPosts]);
 
   const onRefresh = (): void => {
     void loadOrganizer(true);
     setUpcoming(EMPTY);
     setPosts(EMPTY);
-    setReviews(EMPTY);
     void loadUpcoming();
     if (tab === 'posts') void loadPosts();
-    if (tab === 'reviews') void loadReviews();
+    if (reviewsWanted) void reviews.reload();
+    getReviewEligibility('organizer', organizerId).then(setVisits, () => setVisits(null));
   };
 
   const toggleFollow = async (): Promise<void> => {
@@ -179,17 +171,6 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
   const stats = organizer?.stats;
   const subtitle = [t('discover.organizer.role'), organizer?.city].filter(Boolean).join(' · ');
   const intro = plainText(organizer?.tagline ?? organizer?.about ?? '');
-
-  const reviewSummary = useMemo(() => {
-    if (!reviews.items.length) return null;
-    const breakdown: Record<string, number> = {};
-    for (const r of reviews.items) {
-      const k = String(Math.min(5, Math.max(1, Math.round(r.rating))));
-      breakdown[k] = (breakdown[k] ?? 0) + 1;
-    }
-    const avg = stats?.avgRating && stats.avgRating > 0 ? stats.avgRating : reviews.items.reduce((a, r) => a + r.rating, 0) / reviews.items.length;
-    return { average: avg, count: Math.max(stats?.reviewCount ?? 0, reviews.items.length), breakdown };
-  }, [reviews.items, stats?.avgRating, stats?.reviewCount]);
 
   const eventRow = (e: OrganizerEvent, isPast: boolean): ReactElement => {
     const d = e.startsAt ? new Date(e.startsAt) : null;
@@ -329,14 +310,13 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
         <View className="px-5 pt-4">
           {tab === 'upcoming' ? list(upcoming, false) : null}
           {tab === 'reviews' ? (
-            reviews.loading && !reviews.loaded ? (
-              <View className="items-center py-10">
-                <ActivityIndicator color={gs.violet} />
-              </View>
-            ) : (
-              <View>
-                {reviewSummary ? <RatingSummary average={reviewSummary.average} count={reviewSummary.count} breakdown={reviewSummary.breakdown} /> : null}
-                {canWrite ? (
+            <ReviewsList
+              reviews={reviews}
+              name={name}
+              showEventTitle
+              replyLabel={t('discover.reviews.replyOrganizer')}
+              slot={
+                canWrite ? (
                   <View className="mt-4">
                     <GsButton label={t('discover.reviews.write')} icon={<PenLine size={17} color={gs.white} />} size="lg" fullWidth onPress={() => setWriteOpen(true)} />
                   </View>
@@ -345,30 +325,9 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
                     <Lock size={16} color={gs.muted} />
                     <Text className="ml-2 flex-1 text-[13px] font-semibold text-subtle">{lockedMsg}</Text>
                   </View>
-                ) : null}
-                {reviews.items.length === 0 ? (
-                  <EmptyState title={t('discover.reviews.noneTitle')} message={t('discover.reviews.noneMessage', { name })} />
-                ) : (
-                  <View className="mt-4 gap-y-3">
-                    {reviews.items.map((r) => {
-                      const d = r.createdAt ? new Date(r.createdAt) : null;
-                      return (
-                        <ReviewItem
-                          key={r.id}
-                          author={r.userName ?? t('discover.reviews.guest')}
-                          avatarUrl={r.userAvatarUrl}
-                          rating={r.rating}
-                          comment={r.comment}
-                          meta={[d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' }) : null, r.eventTitle]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        />
-                      );
-                    })}
-                  </View>
-                )}
-              </View>
-            )
+                ) : null
+              }
+            />
           ) : null}
           {tab === 'about' ? <About organizer={organizer} /> : null}
         </View>
@@ -383,14 +342,24 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
           visits={visits}
           onClose={() => setWriteOpen(false)}
           onSubmit={async (p) => {
+            const markReviewed = (): void =>
+              setVisits((vs) => (vs ?? []).map((v) => (v.reservationId === p.reservationId ? { ...v, reviewed: true } : v)));
             try {
               await postOrganizerReview(organizerId, p);
               setWriteOpen(false);
-              setVisits((vs) => (vs ?? []).map((v) => (v.reservationId === p.reservationId ? { ...v, reviewed: true } : v)));
-              void loadReviews();
+              markReviewed();
+              void reviews.reload();
+              void loadOrganizer(true);
               Alert.alert(t('eventDetails.thanksTitle'), t('eventDetails.thanksMessage'));
             } catch (e: unknown) {
-              Alert.alert(t('eventDetails.couldNotSubmitReview'), e instanceof Error ? e.message : String(e));
+              // 409: this visit is already reviewed; 403 review_not_eligible: re-read what is left.
+              const kind = reviewErrorKind(e);
+              if (kind === 'already_reviewed') markReviewed();
+              if (kind === 'already_reviewed' || kind === 'not_eligible') {
+                setWriteOpen(false);
+                getReviewEligibility('organizer', organizerId).then(setVisits, () => undefined);
+              }
+              Alert.alert(t('eventDetails.couldNotSubmitReview'), reviewErrorMessage(e, t));
             }
           }}
         />
