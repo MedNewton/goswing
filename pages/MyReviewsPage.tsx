@@ -1,5 +1,7 @@
-// pages/MyReviewsPage.tsx — My reviews: stats, "waiting for your review"
-// (Phase 4 route 154), filters by target type, review cards with edit / delete.
+// pages/MyReviewsPage.tsx — My reviews: stats (Phase 4 § I.6 `stats`, older
+// servers' `totals`), "waiting for your review" (route 154), filters by target
+// type (event / venue / organizer), review cards with edit / delete. Review
+// writes show the spec errors (403 review_not_eligible, 409 conflict) in words.
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { Alert, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -19,6 +21,7 @@ import {
   type ApiReviewEligibility,
   type ReviewTargetType,
 } from '@/lib/api/profile';
+import { reviewErrorKind, reviewErrorMessage } from '@/lib/api/reviews';
 import { Card, ConfirmSheet, Input, Loading, PageScaffold, SectionTitle, STAR, Stars, TextAction } from '@/screens/profile/components/ui';
 
 type MyReviewsPageProps = Readonly<{ onBack: () => void }>;
@@ -96,9 +99,11 @@ export default function MyReviewsPage({ onBack }: MyReviewsPageProps): ReactElem
       setItems(mapped);
       const published = mapped.filter((r) => !r.isDraft);
       const avg = published.length ? published.reduce((a, r) => a + r.rating, 0) / published.length : null;
+      const count = res.stats?.count ?? res.totals?.publishedCount ?? published.length;
       setStats({
-        count: res.stats?.count ?? res.totals?.publishedCount ?? published.length,
-        average: res.stats?.averageGiven ?? res.totals?.averageRating ?? avg,
+        count,
+        // The server sends 0.0 when there is nothing to average: show "–".
+        average: count > 0 ? (res.stats?.averageGiven ?? res.totals?.averageRating ?? avg) : null,
         helpful: typeof res.stats?.helpfulReceived === 'number' ? res.stats.helpfulReceived : null,
       });
       setWaiting(eligible ? eligible.filter((e) => !e.reviewed) : null);
@@ -146,7 +151,13 @@ export default function MyReviewsPage({ onBack }: MyReviewsPageProps): ReactElem
       await load();
       if (draft.mode === 'new') void refetchProfile();
     } catch (e: unknown) {
-      Alert.alert(t('common.error'), e instanceof Error ? e.message : t('profile.tryAgain'));
+      // 409 conflict / 403 review_not_eligible on a new review: the waiting list is stale.
+      const kind = reviewErrorKind(e);
+      if (draft.mode === 'new' && (kind === 'already_reviewed' || kind === 'not_eligible')) {
+        setDraft(null);
+        void load();
+      }
+      Alert.alert(t('common.error'), kind ? reviewErrorMessage(e, t) : e instanceof Error ? e.message : t('profile.tryAgain'));
     } finally {
       setSaving(false);
     }
@@ -231,7 +242,7 @@ export default function MyReviewsPage({ onBack }: MyReviewsPageProps): ReactElem
             </>
           ) : null}
 
-          {/* Filters — types without reviews are hidden (only event reviews exist until Phase 4 § I ships). */}
+          {/* Filters — types the user has not reviewed are hidden. */}
           {visibleFilters.length > 2 ? (
             <ScrollView
               horizontal

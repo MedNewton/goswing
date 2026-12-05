@@ -2,7 +2,7 @@
 // view for one reservation, pushed on top of any tab (e.g. after checkout).
 // Shows the cached booking at once (works offline), then refreshes it from
 // GET /v1/reservations/:id.
-import React, { useEffect, useState, type ReactElement } from 'react';
+import React, { useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
@@ -66,7 +66,18 @@ export default function ReservationDetailsRoutePage({ reservationId, onBack }: R
   // Prefer the shared list copy once it has this booking: it updates after "Pay X now".
   const { data } = useBookings();
   const live = data ? (data.active.find((b) => b.id === reservationId) ?? data.past.find((b) => b.id === reservationId) ?? null) : null;
-  const shown = live ?? booking;
+  // The list's tickets carry no holder (only the detail does): keep the names.
+  const shown = useMemo((): Booking | null => {
+    if (!live || !booking) return live ?? booking;
+    const byId = new Map(booking.tickets.map((tk) => [tk.id, tk]));
+    return {
+      ...live,
+      tickets: live.tickets.map((tk) => {
+        const d = byId.get(tk.id);
+        return d && !tk.holderName ? { ...tk, holderName: d.holderName, holderEmail: tk.holderEmail ?? d.holderEmail } : tk;
+      }),
+    };
+  }, [live, booking]);
 
   if (!shown) {
     return (

@@ -6,8 +6,10 @@
 // followers · events this month · rating, Follow + Message + directions, tabs
 // Upcoming / Posts / Reviews / About (prototype cards, VenueAbout). What the
 // venue routes do not send yet comes from the organizer that runs the venue
-// (cover, logo, follow, posts, reviews, about). Google fills the cover photo,
-// hours and contact details when neither has them ("Info from Google").
+// (cover, logo, follow, posts, about). Reviews are the venue's own (route 157,
+// summary + "Helpful" votes); "Write a review" follows eligibility (route 154).
+// Google fills the cover photo, hours and contact details when neither has
+// them ("Info from Google").
 import React, { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -20,25 +22,26 @@ import { EmptyState, GsButton, MediaViewer } from '@/components/gs';
 import PostGrid from '@/components/social/PostGrid';
 import { getOrganizerPosts, getVenuePosts } from '@/lib/social/organizerPosts';
 import type { SocialPost } from '@/lib/social/types';
-import { followOrganizer, getOrganizerById, getOrganizerReviews, unfollowOrganizer, type OrganizerReview, type OrganizerWithStats } from '@/lib/supabase/organizers';
+import { followOrganizer, getOrganizerById, unfollowOrganizer, type OrganizerWithStats } from '@/lib/supabase/organizers';
 import { gs } from '@/theme/colors';
 import { compactCount, eventPriceLabel, eventStart, eventWhenLabel, formatDistance, formatMoney, hhmm, isLiveNow } from '@/lib/format';
 import {
   getSimilarVenues,
   getVenue,
   getVenueEvents,
-  getVenueReviews,
   isUnavailable,
   postVenueReview,
   setVenueFollow,
   setVenueAlerts,
   type Venue,
   type VenueEvent,
-  type VenueReviews,
 } from '@/lib/api/venues';
 import { getReviewEligibility, type ReviewVisit } from '@/lib/api/discover';
+import { reviewErrorKind, reviewErrorMessage } from '@/lib/api/reviews';
+import { useTargetReviews, type TargetReviews } from '@/hooks/useTargetReviews';
 
-import { DetailCover, KindChip, RatingSummary, ReviewItem, RingAvatar, StatsLine, UnderlineTabs } from './components/DetailParts';
+import { DetailCover, KindChip, RingAvatar, StatsLine, UnderlineTabs } from './components/DetailParts';
+import ReviewsList from './components/ReviewsList';
 import { EventDateRow } from './components/EventCards';
 import WriteReviewSheet from './components/WriteReviewSheet';
 import VenueAbout from './components/VenueAbout';
@@ -88,7 +91,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   const [tab, setTab] = useState<Tab>('upcoming');
   const [apiEvents, setApiEvents] = useState<ReadonlyArray<VenueEvent> | null>(null);
   const [similar, setSimilar] = useState<ReadonlyArray<Venue>>([]);
-  const [reviews, setReviews] = useState<VenueReviews | null>(null);
+  const reviews = useTargetReviews('venue', venueId, { enabled: !!venueId });
   const [visits, setVisits] = useState<ReadonlyArray<ReviewVisit> | null>(null);
   const [writeOpen, setWriteOpen] = useState(false);
   const [followBusy, setFollowBusy] = useState(false);
@@ -112,32 +115,27 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
       venueId ? getVenue(venueId) : none,
       venueId ? getVenueEvents(venueId) : none,
       venueId ? getSimilarVenues(venueId, o ? { lat: o.latitude, lng: o.longitude } : null) : none,
-      venueId ? getVenueReviews(venueId) : none,
       venueId ? getReviewEligibility('venue', venueId) : none,
-    ]).then(async ([v, ev, sim, rev, el]) => {
+    ]).then(async ([v, ev, sim, el]) => {
       if (cancelled) return;
       const loaded = v.status === 'fulfilled' && v.value.id ? v.value : null;
       if (loaded) setVenue((cur) => ({ ...cur, ...loaded, name: loaded.name || cur.name }));
       setApiEvents(ev.status === 'fulfilled' ? ev.value : null);
       setSimilar(sim.status === 'fulfilled' ? sim.value : []);
       setVisits(el.status === 'fulfilled' ? el.value : null);
-      let r = rev.status === 'fulfilled' ? rev.value : null;
       // The venue partner that owns the venue: the venue record says so.
       // Organizers can host here without owning it, so an event's organizer
       // only counts while it is the single host of every event at this venue.
       const organizerId = loaded?.organizerId ?? place.organizerId ?? venueOwnerFromEvents(eventsRef.current, venueId, loaded?.name ?? place.name);
       if (organizerId) {
         setVenue((cur) => ({ ...cur, organizerId }));
-        const [o2, orgRev] = await Promise.allSettled([getOrganizerById(organizerId), r ? Promise.resolve(null) : getOrganizerReviews(organizerId)]);
+        const o2 = await getOrganizerById(organizerId).catch(() => null);
         if (cancelled) return;
-        if (o2.status === 'fulfilled' && o2.value) {
-          setOrg(o2.value);
-          setOrgFollowing(Boolean(o2.value.isFollowing));
+        if (o2) {
+          setOrg(o2);
+          setOrgFollowing(Boolean(o2.isFollowing));
         }
-        // No venue reviews route yet: the organizer's reviews.
-        if (!r && orgRev.status === 'fulfilled' && orgRev.value) r = reviewsFromOrganizer(orgRev.value);
       }
-      setReviews(r ?? { summary: null, items: [] });
       setLoading(false);
     });
     return () => {
@@ -203,7 +201,9 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
         const now = new Date();
         return !!d && d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
       }).length;
-  const rating = venue.rating?.average ?? (reviews?.summary && reviews.summary.count > 0 ? reviews.summary.average : null) ?? (org && org.stats.avgRating > 0 ? org.stats.avgRating : null);
+  // The venue's own GoSwing rating (venue record, else the route 157 summary).
+  const summary = reviews.page?.summary;
+  const rating = (venue.rating && venue.rating.count > 0 ? venue.rating.average : null) ?? (summary && summary.count > 0 ? summary.average : null);
 
   // Follow only: the bell (alerts) is a separate setting and never changes here.
   const toggleFollow = useCallback(
@@ -382,8 +382,8 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           ) : null}
           <StatsLine
             items={[
-              { value: compactCount(followers), label: t('discover.place.followers') },
-              { value: String(eventsThisMonth), label: t('discover.place.eventsThisMonth') },
+              { value: compactCount(followers), label: t('discover.place.followers', { count: followers }) },
+              { value: String(eventsThisMonth), label: t('discover.place.eventsThisMonth', { count: eventsThisMonth }) },
               rating != null ? { value: rating.toFixed(1), label: t('discover.place.rating'), star: true } : null,
             ]}
           />
@@ -489,7 +489,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           ) : tab === 'reviews' ? (
             <ReviewsTab
               name={venue.name}
-              reviews={reviews ?? { summary: null, items: [] }}
+              reviews={reviews}
               google={g?.rating != null && (g.ratingCount ?? 0) > 0 ? { average: g.rating, count: g.ratingCount ?? 0 } : null}
               visits={visits}
               onWrite={() => setWriteOpen(true)}
@@ -516,43 +516,29 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
           onClose={() => setWriteOpen(false)}
           onSubmit={async (p) => {
             if (!venueId) return;
+            const markReviewed = (): void =>
+              setVisits((vs) => (vs ?? []).map((v) => (v.reservationId === p.reservationId ? { ...v, reviewed: true } : v)));
             try {
               await postVenueReview(venueId, p);
               setWriteOpen(false);
-              setVisits((vs) => (vs ?? []).map((v) => (v.reservationId === p.reservationId ? { ...v, reviewed: true } : v)));
-              const fresh = await getVenueReviews(venueId).catch(() => null);
-              if (fresh) setReviews(fresh);
+              markReviewed();
+              void reviews.reload();
               Alert.alert(t('eventDetails.thanksTitle'), t('eventDetails.thanksMessage'));
             } catch (e: unknown) {
-              Alert.alert(t('eventDetails.couldNotSubmitReview'), e instanceof Error ? e.message : String(e));
+              // 409: this visit is already reviewed; 403 review_not_eligible: re-read what is left.
+              const kind = reviewErrorKind(e);
+              if (kind === 'already_reviewed') markReviewed();
+              if (kind === 'already_reviewed' || kind === 'not_eligible') {
+                setWriteOpen(false);
+                getReviewEligibility('venue', venueId).then((vs) => vs && setVisits(vs), () => undefined);
+              }
+              Alert.alert(t('eventDetails.couldNotSubmitReview'), reviewErrorMessage(e, t));
             }
           }}
         />
       ) : null}
     </View>
   );
-}
-
-/** Organizer reviews in the venue reviews shape (until route 157 ships). */
-function reviewsFromOrganizer(list: ReadonlyArray<OrganizerReview>): VenueReviews {
-  const breakdown: Record<string, number> = {};
-  for (const r of list) {
-    const k = String(Math.min(5, Math.max(1, Math.round(r.rating))));
-    breakdown[k] = (breakdown[k] ?? 0) + 1;
-  }
-  return {
-    summary: list.length ? { average: list.reduce((a, r) => a + r.rating, 0) / list.length, count: list.length, breakdown } : null,
-    items: list.map((r) => ({
-      id: r.id,
-      rating: r.rating,
-      comment: r.comment,
-      createdAt: r.createdAt,
-      authorName: r.userName ?? '—',
-      authorAvatarUrl: r.userAvatarUrl,
-      adminReply: null,
-      helpfulCount: 0,
-    })),
-  };
 }
 
 function ReviewsTab({
@@ -563,61 +549,45 @@ function ReviewsTab({
   onWrite,
 }: Readonly<{
   name: string;
-  reviews: VenueReviews;
+  reviews: TargetReviews;
   google: Readonly<{ average: number; count: number }> | null;
   visits: ReadonlyArray<ReviewVisit> | null;
   onWrite: () => void;
 }>): ReactElement {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const canWrite = !!visits && visits.some((v) => !v.reviewed);
   const lockedMsg = visits == null ? null : visits.length === 0 ? t('discover.reviews.onlyGuests') : !canWrite ? t('discover.reviews.allDone') : null;
+  const hasSummary = !!reviews.page?.summary && reviews.page.summary.count > 0;
   return (
-    <View>
-      {reviews.summary && reviews.summary.count > 0 ? (
-        <RatingSummary average={reviews.summary.average} count={reviews.summary.count} breakdown={reviews.summary.breakdown} />
-      ) : null}
-      {google ? (
-        <View className={reviews.summary && reviews.summary.count > 0 ? 'mt-3' : ''}>
-          <View className="w-1/2 rounded-[20px] bg-white p-4" style={{ borderWidth: 1, borderColor: gs.line }}>
-            <Text className="text-[14px] font-bold text-ink">Google</Text>
-            <Text className="mt-0.5 text-[22px] font-extrabold text-ink">
-              <Text style={{ color: '#E8A317' }}>★</Text> {google.average.toFixed(1)}
-            </Text>
-            <Text className="text-[13px] text-muted">{t('discover.reviewsCount', { count: google.count, n: compactCount(google.count) })}</Text>
-          </View>
-          <GoogleAttribution className="mt-1.5" />
-        </View>
-      ) : null}
-      {canWrite ? (
-        <View className="mt-4">
-          <GsButton label={t('discover.reviews.write')} icon={<PenLine size={17} color={gs.white} />} size="lg" fullWidth onPress={onWrite} />
-        </View>
-      ) : lockedMsg ? (
-        <View className="mt-4 flex-row items-center rounded-[18px] p-3.5" style={{ backgroundColor: gs.surface2 }}>
-          <Lock size={16} color={gs.muted} />
-          <Text className="ml-2 flex-1 text-[13px] font-semibold text-subtle">{lockedMsg}</Text>
-        </View>
-      ) : null}
-      {reviews.items.length === 0 ? (
-        <EmptyState title={t('discover.reviews.noneTitle')} message={t('discover.reviews.noneMessage', { name })} />
-      ) : (
-        <View className="mt-4 gap-y-3">
-          {reviews.items.map((r) => {
-            const d = r.createdAt ? new Date(r.createdAt) : null;
-            return (
-              <ReviewItem
-                key={r.id}
-                author={r.authorName}
-                avatarUrl={r.authorAvatarUrl}
-                rating={r.rating}
-                comment={r.comment}
-                meta={d && !Number.isNaN(d.getTime()) ? `${d.toLocaleDateString(i18n.language, { day: 'numeric', month: 'short', year: 'numeric' })} · GoSwing` : 'GoSwing'}
-                reply={r.adminReply}
-              />
-            );
-          })}
-        </View>
-      )}
-    </View>
+    <ReviewsList
+      reviews={reviews}
+      name={name}
+      slot={
+        <>
+          {google ? (
+            <View className={hasSummary ? 'mt-3' : ''}>
+              <View className="w-1/2 rounded-[20px] bg-white p-4" style={{ borderWidth: 1, borderColor: gs.line }}>
+                <Text className="text-[14px] font-bold text-ink">Google</Text>
+                <Text className="mt-0.5 text-[22px] font-extrabold text-ink">
+                  <Text style={{ color: '#E8A317' }}>★</Text> {google.average.toFixed(1)}
+                </Text>
+                <Text className="text-[13px] text-muted">{t('discover.reviewsCount', { count: google.count, n: compactCount(google.count) })}</Text>
+              </View>
+              <GoogleAttribution className="mt-1.5" />
+            </View>
+          ) : null}
+          {canWrite ? (
+            <View className="mt-4">
+              <GsButton label={t('discover.reviews.write')} icon={<PenLine size={17} color={gs.white} />} size="lg" fullWidth onPress={onWrite} />
+            </View>
+          ) : lockedMsg ? (
+            <View className="mt-4 flex-row items-center rounded-[18px] p-3.5" style={{ backgroundColor: gs.surface2 }}>
+              <Lock size={16} color={gs.muted} />
+              <Text className="ml-2 flex-1 text-[13px] font-semibold text-subtle">{lockedMsg}</Text>
+            </View>
+          ) : null}
+        </>
+      }
+    />
   );
 }

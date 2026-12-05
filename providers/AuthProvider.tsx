@@ -19,6 +19,7 @@ import {
 import AuthPage from '@/pages/AuthPage';
 import EmailAuthPage from '@/pages/EmailAuthPage';
 import NewUserOnboardingGate from '@/components/auth/NewUserOnboardingGate';
+import LanguageSync from '@/lib/i18n/LanguageSync';
 
 const ONBOARDING_FLAG = '@gs:onboardPending';
 
@@ -216,5 +217,10 @@ export function AuthGate({ children }: { children: ReactNode }): ReactElement | 
   }
 
   // =============== FULLY SIGNED IN + ONBOARDING DONE ==============
-  return <>{children}</>;
+  return (
+    <>
+      {children}
+      <LanguageSync />
+    </>
+  );
 }

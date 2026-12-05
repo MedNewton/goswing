@@ -45,7 +45,7 @@ import { createEventReview, getMyReviewForEvent } from '@/lib/supabase/reviews';
 import { createEventStory, getMyStoryForEvent, getStoriesWithUserInfo, type EventStoryWithUser } from '@/lib/supabase/stories';
 import { effectivePriceCents, getEventGallery, getEventWithExtras, getTicketOffers, NO_EXTRAS, type EventExtras, type MediaItem, type TicketOffer } from '@/lib/api/discover';
 import { getVenue, type Venue } from '@/lib/api/venues';
-import { getEventLineup, setArtistFollow, type LineupItem } from '@/lib/api/artists';
+import { getEventLineup, lineupFromPreview, setArtistFollow, type LineupItem } from '@/lib/api/artists';
 import { useAppNav } from '@/navigation/AppNav';
 import { ApiError } from '@/lib/api/client';
 import { useEvents } from '@/providers/EventsProvider';
@@ -54,8 +54,11 @@ import { gs } from '@/theme/colors';
 import { compactCount, dateRangeLabel, eventDistanceKm, eventEnd, eventStart, formatCents, formatDistance, hhmm, isLiveNow, isPast, timeRangeLabel } from '@/lib/format';
 
 import ReviewModal from '@/components/event/ReviewModal';
+import EventReviewsSection from '@/components/event/EventReviewsSection';
+import { reviewErrorKind, reviewErrorMessage } from '@/lib/api/reviews';
 import SuggestSongsModal from '@/components/event/SuggestSongsModal';
 import VoteSongsSheet from '@/components/event/VoteSongsSheet';
+import VenueCodeScannerSheet from '@/components/event/VenueCodeScannerSheet';
 import { allowsSuggest, allowsVote, getEventMusic, type EventMusic } from '@/lib/api/music';
 import CaptureStoryModal from '@/components/event/CaptureStoryModal';
 import StoriesHeroSlider from '@/components/event/StoriesHeroSlider';
@@ -191,6 +194,7 @@ export default function EventDetailsPage({
   const [hasReviewed, setHasReviewed] = useState(false);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [voteOpen, setVoteOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
   const [music, setMusic] = useState<EventMusic | null>(null);
   const [storyOpen, setStoryOpen] = useState(false);
   const [storySubmitting, setStorySubmitting] = useState(false);
@@ -239,7 +243,10 @@ export default function EventDetailsPage({
     );
     getEventAccess({ eventId: id }).then((a) => !off && setAccess(a), () => {});
     getEventGallery(id).then((g) => !off && setGallery(g), () => {});
-    getEventLineup(id).then((l) => !off && setLineup(l), () => !off && setLineup(null));
+    // Seed from the event's lineupPreview (§ C.2) so the section shows at once
+    // and survives a failed /lineup call; the full line-up replaces it.
+    setLineup(lineupFromPreview(ev.lineupPreview));
+    getEventLineup(id).then((l) => !off && setLineup((cur) => l ?? cur), () => {});
     getMyReviewForEvent(id).then((r) => !off && setHasReviewed(!!r), () => {});
     getMyStoryForEvent(id).then((s) => !off && setHasStory(!!s), () => {});
     getEventMusic(id).then((m) => !off && setMusic(m), () => {});
@@ -301,7 +308,12 @@ export default function EventDetailsPage({
   // Route 160 knows best; else the event's musicMode; unknown = suggestions only.
   const musicMode = music?.musicMode ?? extras.musicMode;
   const suggestClosed = music?.suggestions.reason === 'closed';
-  const showSuggest = !ended && !cancelled && allowsSuggest(musicMode);
+  const suggestLimit = music?.suggestions.reason === 'limit_reached';
+  const suggestLeft =
+    music?.suggestions.perUserLimit != null && music.suggestions.mineCount != null
+      ? Math.max(0, music.suggestions.perUserLimit - music.suggestions.mineCount)
+      : null;
+  const showSuggest = !ended && !cancelled && allowsSuggest(musicMode) && music?.suggestions.reason !== 'mode_disabled';
   const showVote = !ended && !cancelled && allowsVote(musicMode);
   const live = isLiveNow(ev);
   const voteLocked = music ? !music.voting.canVote && (music.voting.reason === 'no_ticket' || music.voting.reason === 'locked') : !booked;
@@ -487,7 +499,7 @@ export default function EventDetailsPage({
                 }
               />
               <Text className="text-[16px] text-muted">
-                <Text className="font-extrabold text-ink">{compactCount(going)}</Text> {t('discover.event.peopleGoing')}
+                <Text className="font-extrabold text-ink">{compactCount(going)}</Text> {t('discover.event.peopleGoing', { count: going })}
               </Text>
             </View>
           ) : null}
@@ -632,8 +644,13 @@ export default function EventDetailsPage({
                     </View>
                     {suggestClosed ? (
                       <MusicNote text={t('music.suggest.closed')} />
+                    ) : suggestLimit ? (
+                      <MusicNote text={t('music.suggest.limit')} />
                     ) : canSuggestAndShare ? (
-                      <GsButton label={t('eventDetails.suggestSongs')} variant="soft" fullWidth className="mt-3" onPress={() => setSuggestOpen(true)} />
+                      <>
+                        {suggestLeft != null ? <Text className="mt-3 text-[13px] font-semibold text-subtle">{t('music.suggest.left', { count: suggestLeft })}</Text> : null}
+                        <GsButton label={t('eventDetails.suggestSongs')} variant="soft" fullWidth className="mt-3" onPress={() => setSuggestOpen(true)} />
+                      </>
                     ) : (
                       <MusicNote text={t('discover.event.suggestLocked')} locked />
                     )}
@@ -653,7 +670,10 @@ export default function EventDetailsPage({
                     {!live ? (
                       <MusicNote text={t('music.vote.notStarted')} />
                     ) : voteLocked ? (
-                      <MusicNote text={t('music.vote.lockedHint')} locked />
+                      <>
+                        <MusicNote text={t('music.vote.lockedHint')} locked />
+                        <GsButton label={t('music.unlock.scan')} variant="soft" fullWidth className="mt-3" onPress={() => setScanOpen(true)} />
+                      </>
                     ) : (
                       <GsButton label={t('music.vote.open')} variant="soft" fullWidth className="mt-3" onPress={() => setVoteOpen(true)} />
                     )}
@@ -753,6 +773,9 @@ export default function EventDetailsPage({
               </Pressable>
             </>
           ) : null}
+
+          {/* Reviews (route 158) */}
+          <EventReviewsSection eventId={id} eventTitle={ev.title} hasReviewed={hasReviewed} onReviewed={() => setHasReviewed(true)} />
 
           {/* Location */}
           {ev.location || address ? (
@@ -896,13 +919,30 @@ export default function EventDetailsPage({
             setReviewOpen(false);
             Alert.alert(t('eventDetails.thanksTitle'), t('eventDetails.thanksMessage'));
           } catch (e: unknown) {
-            Alert.alert(t('eventDetails.couldNotSubmitReview'), e instanceof Error ? e.message : String(e));
+            // 409 conflict: already reviewed; 403 review_not_eligible: no past booking.
+            const kind = reviewErrorKind(e);
+            if (kind === 'already_reviewed') setHasReviewed(true);
+            if (kind === 'already_reviewed' || kind === 'not_eligible') setReviewOpen(false);
+            Alert.alert(t('eventDetails.couldNotSubmitReview'), reviewErrorMessage(e, t));
           } finally {
             setReviewSubmitting(false);
           }
         }}
       />
       <VoteSongsSheet visible={voteOpen} eventId={id} onClose={() => setVoteOpen(false)} />
+      <VenueCodeScannerSheet
+        visible={scanOpen}
+        eventId={id}
+        onClose={() => setScanOpen(false)}
+        onUnlocked={() => {
+          // Route 160 now says canVote (unlockedBy venue_code): reopen straight on the vote.
+          getEventMusic(id).then(setMusic, () => {});
+          setTimeout(() => {
+            setScanOpen(false);
+            setVoteOpen(true);
+          }, 900);
+        }}
+      />
       <SuggestSongsModal visible={suggestOpen} eventId={id} eventTitle={ev.title} onClose={() => setSuggestOpen(false)} />
       <CaptureStoryModal
         visible={storyOpen}

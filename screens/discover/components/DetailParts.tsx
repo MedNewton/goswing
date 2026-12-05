@@ -3,7 +3,7 @@
 import React, { type ReactElement, type ReactNode } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Bell, BellRing, ChevronLeft, Share, Star } from 'lucide-react-native';
+import { Bell, BellRing, ChevronLeft, Share, Star, ThumbsUp } from 'lucide-react-native';
 import { Cover, RoundButton, toneFor } from '@/components/gs';
 import { gs } from '@/theme/colors';
 import { initials } from '../lib/places';
@@ -199,7 +199,20 @@ export function ReviewItem({
   comment,
   meta,
   reply,
-}: Readonly<{ author: string; avatarUrl?: string | null; rating: number; comment: string | null; meta?: string | null; reply?: string | null }>): ReactElement {
+  replyLabel,
+  helpful,
+}: Readonly<{
+  author: string;
+  avatarUrl?: string | null;
+  rating: number;
+  comment: string | null;
+  meta?: string | null;
+  reply?: string | null;
+  /** Title of the reply box (defaults to "Reply from the venue"). */
+  replyLabel?: string;
+  /** "Helpful" toggle (route 159); hidden when omitted. */
+  helpful?: Readonly<{ count: number; mine: boolean; onPress: () => void }>;
+}>): ReactElement {
   const { t } = useTranslation();
   return (
     <View className="rounded-[22px] bg-white p-4" style={{ borderWidth: 1, borderColor: gs.line }}>
@@ -225,9 +238,25 @@ export function ReviewItem({
       {comment ? <Text className="mt-2.5 text-[15px] leading-[21px] text-subtle">{comment}</Text> : null}
       {reply ? (
         <View className="mt-3 rounded-[16px] p-3" style={{ backgroundColor: gs.surface }}>
-          <Text className="text-[12px] font-extrabold text-ink">{t('discover.reviews.reply')}</Text>
+          <Text className="text-[12px] font-extrabold text-ink">{replyLabel ?? t('discover.reviews.reply')}</Text>
           <Text className="mt-1 text-[14px] text-subtle">{reply}</Text>
         </View>
+      ) : null}
+      {helpful ? (
+        <Pressable
+          onPress={helpful.onPress}
+          accessibilityRole="button"
+          accessibilityState={{ selected: helpful.mine }}
+          accessibilityLabel={t('discover.reviews.helpfulA11y', { count: helpful.count })}
+          hitSlop={8}
+          className="mt-3 flex-row items-center self-start rounded-full px-3 py-1.5"
+          style={{ backgroundColor: helpful.mine ? gs.violetSoft : gs.surface2 }}
+        >
+          <ThumbsUp size={14} color={helpful.mine ? gs.violet : gs.muted} fill={helpful.mine ? gs.violet : 'transparent'} />
+          <Text className="ml-1.5 text-[13px] font-bold" style={{ color: helpful.mine ? gs.violetDark : gs.subtle }}>
+            {helpful.count > 0 ? t('discover.reviews.helpfulN', { count: helpful.count }) : t('discover.reviews.helpful')}
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );

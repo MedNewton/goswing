@@ -35,7 +35,7 @@ import {
   type TypeChip,
 } from './lib/filtering';
 import { placeSeedFromVenue } from './lib/places';
-import { cityFromLabel, useDiscoverData } from './useDiscoverData';
+import { cityFromLabel, useArtistSearch, useDiscoverData } from './useDiscoverData';
 import { EventHeroCard, EventRowCard } from './components/EventCards';
 import { PlaceRankCard, PlaceRowCard } from './components/PlaceCards';
 import { GoogleAttribution } from '@/components/places/GoogleParts';
@@ -45,7 +45,7 @@ import CitySheet from './components/CitySheet';
 import SectionTitle from './components/SectionTitle';
 
 type Segment = 'all' | 'events' | 'places' | 'artists';
-type SectionKey = 'today' | 'todayAll' | 'topWeek' | 'weekAll' | 'later' | 'bestPlaces' | 'allPlaces' | 'bestArtists' | 'allArtists';
+type SectionKey = 'today' | 'todayAll' | 'topWeek' | 'weekAll' | 'later' | 'bestPlaces' | 'allPlaces' | 'bestArtists' | 'allArtists' | 'moreArtists';
 
 type Section =
   | { key: SectionKey; kind: 'events'; layout: 'hero' | 'rows'; items: ReadonlyArray<Event> }
@@ -68,6 +68,7 @@ export default function DiscoverTab(): ReactElement {
   const data = useDiscoverData(city, location.origin);
 
   const [query, setQuery] = useState('');
+  const artistHits = useArtistSearch(query);
   const [filters, setFilters] = useState<DiscoverFilters>(DEFAULT_FILTERS);
   const [segment, setSegment] = useState<Segment>('all');
   const [chipKey, setChipKey] = useState<string | null>(null);
@@ -107,9 +108,16 @@ export default function DiscoverTab(): ReactElement {
       const pool = query.trim() ? (data.allVenues ?? data.venues ?? []) : (data.venues ?? []);
       const places = pool.filter((v) => v.source !== 'google' && venueMatches(v, ctx));
       const artists = (data.artists ?? []).filter((a) => artistMatches(a, ctx));
-      return { evs, places, artists };
+      // Search hits (route 138) not in this month's ranking: the server already
+      // matched the text, so only the chip and genre filters apply.
+      const ranked = new Set(artists.map((a) => a.artist.id));
+      const moreArtists = (query.trim() ? artistHits : [])
+        .filter((a) => !ranked.has(a.id))
+        .map((a): DiscoverArtist => ({ rank: 0, artist: a, gigsInPeriod: 0, nextGig: null }))
+        .filter((a) => artistMatches(a, { ...ctx, query: '' }));
+      return { evs, places, artists, moreArtists };
     },
-    [ctxFor, nearbyEvents, data.venues, data.allVenues, data.artists, query],
+    [ctxFor, nearbyEvents, data.venues, data.allVenues, data.artists, query, artistHits],
   );
 
   const matched = useMemo(() => compute(filters), [compute, filters]);
@@ -118,7 +126,7 @@ export default function DiscoverTab(): ReactElement {
     (m: ReturnType<typeof compute>, seg: Segment): number =>
       (seg === 'all' || seg === 'events' ? m.evs.length : 0) +
       (seg === 'all' || seg === 'places' ? m.places.length : 0) +
-      (seg === 'all' || seg === 'artists' ? m.artists.length : 0),
+      (seg === 'all' || seg === 'artists' ? m.artists.length + m.moreArtists.length : 0),
     [],
   );
 
@@ -169,6 +177,9 @@ export default function DiscoverTab(): ReactElement {
     if ((segment === 'all' || segment === 'artists') && data.artists) {
       out.push({ key: 'bestArtists', kind: 'artists', layout: 'rank', items: rankedArtists });
       out.push({ key: 'allArtists', kind: 'artists', layout: 'rows', items: artistsByGigs });
+    }
+    if (segment === 'all' || segment === 'artists') {
+      out.push({ key: 'moreArtists', kind: 'artists', layout: 'rows', items: matched.moreArtists });
     }
     return out.filter((s) => s.items.length > 0);
   }, [matched, segment, searching, origin, data.rankedVenues, data.venues]);
@@ -259,12 +270,23 @@ export default function DiscoverTab(): ReactElement {
   const fullSection = seeAll ? sections.find((s) => s.key === seeAll) ?? null : null;
 
   const segmentEmpty = (): ReactElement | null => {
-    if (segment === 'artists' && !data.artists && !data.loading) {
+    if (segment === 'artists' && !data.artists && !data.loading && sections.length === 0) {
       return (
         <EmptyState
           icon={<Mic2 size={28} color={gs.violet} />}
-          title={t('discover.empty.artistsSoonTitle')}
-          message={t('discover.empty.artistsSoonMessage')}
+          title={t('discover.empty.artistsErrorTitle')}
+          message={t('discover.empty.artistsErrorMessage')}
+          actionLabel={t('gs.retry')}
+          onAction={data.reload}
+        />
+      );
+    }
+    if (segment === 'artists' && data.artists?.length === 0 && !data.loading && !searching) {
+      return (
+        <EmptyState
+          icon={<Mic2 size={28} color={gs.violet} />}
+          title={t('discover.empty.artistsNoneTitle')}
+          message={city ? t('discover.empty.artistsNoneMessageCity', { city }) : t('discover.empty.artistsNoneMessage')}
         />
       );
     }
@@ -446,17 +468,6 @@ export default function DiscoverTab(): ReactElement {
                 })
               ))
             )}
-            {segment === 'all' && !data.artists && !data.loading && sections.length > 0 && !searching ? (
-              <View className="mx-5 mt-8 flex-row items-center rounded-[22px] bg-white p-4" style={softShadow}>
-                <View className="h-11 w-11 items-center justify-center rounded-full" style={{ backgroundColor: gs.violetSoft }}>
-                  <Mic2 size={20} color={gs.violet} />
-                </View>
-                <View className="ml-3 flex-1">
-                  <Text className="text-[15px] font-extrabold text-ink">{t('discover.empty.artistsSoonTitle')}</Text>
-                  <Text className="text-[13px] text-muted">{t('discover.empty.artistsSoonShort')}</Text>
-                </View>
-              </View>
-            ) : null}
           </>
         )}
       </ScrollView>

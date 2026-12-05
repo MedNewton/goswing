@@ -4,11 +4,13 @@
 // holders (ticket 1 = you) → how to pay (pay now / pay at the venue, Phase 4) →
 // payment method → overview → sticky CTA → confirmation.
 //
-// Backend today: POST /v1/reservations creates the reservation and nothing is
-// charged. Phase 4 (spec § G) adds reservation holds (145–147), pay at the
-// venue and payments (148). Those are called through lib/api/bookings.ts and
-// only change the UI once they answer: until then the copy says honestly that
-// online payment is coming soon.
+// Backend (Phase 4, spec § G, live since 2026-12-05): a reservation hold
+// (routes 145–147) keeps the seats and prices the order while the sheet is open;
+// POST /v1/reservations consumes it with `paymentMode` (payNow | payAtVenue).
+// Online payment (route 148, Stripe) is NOT built yet: while
+// ONLINE_PAYMENTS_LIVE is false nothing is charged, the booking is confirmed
+// with unpaid tickets and the screen says plainly that the user pays at the
+// door. If holds can't be reached (network), the booking is made without one.
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { seatsLeft } from '@/lib/tickets';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
@@ -28,6 +30,8 @@ import { useAppNav } from '@/navigation/AppNav';
 import * as meApi from '@/lib/api/me';
 import { computeTotals, createReservation } from '@/lib/supabase/checkout';
 import {
+  ONLINE_PAYMENTS_LIVE,
+  checkoutErrorCode,
   createBooking,
   createHold,
   fetchBooking,
@@ -37,13 +41,15 @@ import {
   releaseHold,
   startPayment,
   updateHold,
+  type CheckoutErrorCode,
+  type HoldResult,
   type P4EventCheckoutFields,
   type PaymentMethodKind,
   type ReservationHold,
 } from '@/lib/api/bookings';
 import { currentBookingsUser, refreshBookings } from '@/screens/bookings/bookingsStore';
 import { recordMockBooking } from '@/screens/bookings/mockPayments';
-import { isTestMode, markTicketsPaid, presentPayment, saveCard, type CardDetails } from '@/lib/payments';
+import { markTicketsPaid, presentPayment, saveCard, type CardDetails } from '@/lib/payments';
 import CardFormSheet from '@/components/payments/CardFormSheet';
 import TestModeBadge from '@/components/payments/TestModeBadge';
 
@@ -65,6 +71,7 @@ type Holder = Readonly<{ name: string; email: string }>;
 type Slot = Readonly<{ key: string; ticketTypeId: string; index: number }>;
 type Done = Readonly<{
   reservationId: string;
+  bookingRef: string | null;
   count: number;
   totalCents: number;
   savingsCents: number;
@@ -72,6 +79,17 @@ type Done = Readonly<{
   paid: boolean;
   pending: boolean;
 }>;
+
+/** Why the server refused the order (shown above the CTA). */
+type HoldIssue = Readonly<{ code: CheckoutErrorCode; message: string }>;
+
+function positiveQty(q: Readonly<Record<string, number>>): string {
+  return JSON.stringify(
+    Object.entries(q)
+      .filter(([, v]) => v > 0)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  );
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const clamp = (n: number, min: number, max: number): number => Math.max(min, Math.min(max, Math.trunc(n)));
@@ -146,32 +164,54 @@ export default function CheckoutPage({
     };
   }, [eventId]);
 
-  const maxPerOrder = clamp(eventFields?.maxTicketsPerOrder ?? MAX_TICKETS_PER_ORDER, 1, 99);
+  const [serverMax, setServerMax] = useState<number | null>(null);
+  const maxPerOrder = clamp(serverMax ?? eventFields?.maxTicketsPerOrder ?? MAX_TICKETS_PER_ORDER, 1, 99);
   const totalQty = types.reduce((a, tt) => a + (quantities[tt.id] ?? 0), 0);
-  const currency = types[0]?.currency ?? 'EUR';
-  const fmt = useCallback((cents: number) => formatCents(cents, currency, locale), [currency, locale]);
 
-  // ── reservation hold (Phase 4, routes 145–147): best effort ──
+  // ── reservation hold (Phase 4, routes 145–147) ──
   const [hold, setHold] = useState<ReservationHold | null>(null);
+  const [holdIssue, setHoldIssue] = useState<HoldIssue | null>(null);
   const holdRef = useRef<ReservationHold | null>(null);
   const holdsOff = useRef(false);
   const consumed = useRef(false);
-  const qtyKey = JSON.stringify(quantities);
+  const qtyKey = positiveQty(quantities);
+
+  /** Creates or refreshes the hold for `q`. Null = no hold (refused, or holds unreachable). */
+  const syncHold = useCallback(
+    async (q: Readonly<Record<string, number>>): Promise<ReservationHold | null> => {
+      let r: HoldResult | null = holdRef.current ? await updateHold(holdRef.current.holdId, q) : null;
+      // Expired (410) or unknown hold: start a new one.
+      if (!r || (r.kind === 'refused' && (r.code === 'hold_expired' || r.code === 'not_found'))) r = await createHold(eventId, q);
+      if (r.kind === 'ok') {
+        holdRef.current = r.hold;
+        setHold(r.hold);
+        setHoldIssue(null);
+        return r.hold;
+      }
+      if (r.kind === 'refused') {
+        if (r.code === 'max_per_order' && r.maxPerOrder) setServerMax(r.maxPerOrder);
+        setHoldIssue({ code: r.code, message: r.message });
+        return null;
+      }
+      // Holds unreachable (network): book without one, as before Phase 4.
+      if (holdRef.current) releaseHold(holdRef.current.holdId);
+      holdRef.current = null;
+      holdsOff.current = true;
+      setHold(null);
+      setHoldIssue(null);
+      return null;
+    },
+    [eventId],
+  );
 
   useEffect(() => {
     if (holdsOff.current || totalQty === 0) return;
     const timer = setTimeout(() => {
-      void (async () => {
-        const q = JSON.parse(qtyKey) as TicketQuantities;
-        let next = holdRef.current ? await updateHold(holdRef.current.holdId, q) : null;
-        if (!next) next = await createHold(eventId, q);
-        if (!next && !holdRef.current) holdsOff.current = true; // route not available: stop asking
-        holdRef.current = next;
-        setHold(next);
-      })();
+      const q = Object.fromEntries(JSON.parse(qtyKey) as Array<[string, number]>);
+      void syncHold(q);
     }, 350);
     return () => clearTimeout(timer);
-  }, [qtyKey, totalQty, eventId]);
+  }, [qtyKey, totalQty, syncHold]);
 
   useEffect(
     () => () => {
@@ -180,13 +220,22 @@ export default function CheckoutPage({
     [],
   );
 
-  const paymentsLive = hold != null;
-  // The event decides when it says so (Phase 4); in test mode both options are offered.
-  const payAtVenueOk = typeof eventFields?.payAtVenueEnabled === 'boolean' ? eventFields.payAtVenueEnabled : isTestMode();
+  // The hold prices the order only while it matches the current selection.
+  const pricing = hold?.pricing && positiveQty(hold.quantities) === qtyKey ? hold.pricing : null;
+  const currency = pricing?.currency ?? types[0]?.currency ?? 'EUR';
+  const fmt = useCallback((cents: number) => formatCents(cents, currency, locale), [currency, locale]);
+
+  // The event says whether paying at the venue is allowed (Phase 4 § C.2).
+  const payAtVenueOk = eventFields?.payAtVenueEnabled === true;
   const [mode, setMode] = useState<PayMode>('payNow');
   useEffect(() => {
     if (!payAtVenueOk && mode === 'payAtVenue') setMode('payNow');
   }, [payAtVenueOk, mode]);
+  // No online payment yet: every paid booking is settled at the door. Book it as
+  // "pay at the venue" when the event allows it, else "pay now" (the server then
+  // confirms it with unpaid tickets, collected at the door).
+  const payMode: PayMode = ONLINE_PAYMENTS_LIVE ? mode : payAtVenueOk ? 'payAtVenue' : 'payNow';
+  const atDoor = !ONLINE_PAYMENTS_LIVE || payMode === 'payAtVenue';
 
   // ── pricing ──
   const subtotalCents = types.reduce((a, tt) => a + (quantities[tt.id] ?? 0) * effectivePriceCents(tt), 0);
@@ -196,15 +245,17 @@ export default function CheckoutPage({
     return a + (ref != null && ref > charged ? (ref - charged) * (quantities[tt.id] ?? 0) : 0);
   }, 0);
   const feeCents =
-    hold?.pricing?.serviceFeeCents ??
+    pricing?.serviceFeeCents ??
     (subtotalCents > 0
       ? computeTotals(
           types.map((tt, i) => ({ id: tt.id, eventId, name: tt.name, priceCents: effectivePriceCents(tt), currency: tt.currency, benefits: [], isActive: true, sortOrder: i, inventory: null })),
           quantities,
         ).serviceFeeCents
       : 0);
-  const savingsCents = hold?.pricing?.savingsCents ?? localSavings;
-  const totalCents = hold?.pricing?.totalCents ?? subtotalCents + feeCents;
+  const savingsCents = pricing?.savingsCents ?? localSavings;
+  const totalCents = pricing?.totalCents ?? subtotalCents + feeCents;
+  /** Unit price for the overview: the hold's line when priced by the server. */
+  const unitCents = (tt: TicketType): number => pricing?.lines.find((l) => l.ticketTypeId === tt.id)?.unitPriceCents ?? effectivePriceCents(tt);
 
   // ── holders ──
   const slots = useMemo<ReadonlyArray<Slot>>(() => {
@@ -263,7 +314,7 @@ export default function CheckoutPage({
   const [done, setDone] = useState<Done | null>(null);
   const [legal, setLegal] = useState<'rules' | 'policy' | null>(null);
   const idemKey = useRef(idempotencyKey());
-  const created = useRef<{ reservationId: string; status: string | null } | null>(null);
+  const created = useRef<{ reservationId: string; bookingRef: string | null; status: string | null; savingsCents: number | null } | null>(null);
 
   const submit = async (): Promise<void> => {
     if (busy) return;
@@ -283,7 +334,8 @@ export default function CheckoutPage({
       const qty: Record<string, number> = {};
       for (const [k, v] of Object.entries(quantities)) if (v > 0) qty[k] = v;
 
-      const charge = mode === 'payNow' && totalCents > 0;
+      // Nothing is charged in the app until online payment ships (route 148).
+      const charge = ONLINE_PAYMENTS_LIVE && payMode === 'payNow' && totalCents > 0;
       // Test-mode payment (lib/payments): the only provider for now.
       const payMock = async (): Promise<boolean> => {
         const r = await presentPayment({
@@ -299,21 +351,57 @@ export default function CheckoutPage({
         return false;
       };
 
+      // Make sure the hold still matches the order and has not expired (10 min).
+      let h: ReservationHold | null = null;
+      if (!created.current && !holdsOff.current) {
+        const cur = holdRef.current;
+        const fresh =
+          cur && positiveQty(cur.quantities) === positiveQty(qty) && (!cur.expiresAt || Date.parse(cur.expiresAt) - Date.now() > 30_000);
+        h = fresh ? cur : await syncHold(qty);
+        if (!h && !holdsOff.current) return; // refused (sold out, sales closed…): shown above the CTA
+      }
+
       let reservationId: string;
+      let bookingRef: string | null = null;
       let status: string | null = null;
+      let serverSavings: number | null = null;
       let paid = false;
       let mockPaid = false;
-      if (paymentsLive && hold) {
-        // Phase 4: create the reservation once (retries reuse it), then pay via
-        // route 148; the test-mode payment stands in while that route is missing.
-        if (!created.current) {
-          const res = await createBooking({ eventId, quantities: qty, attendees, billing, phase4: { holdId: hold.holdId, paymentMode: mode } }, idemKey.current);
-          created.current = { reservationId: res.reservationId, status: res.status };
+      if (created.current || h) {
+        // Phase 4: create the reservation once (retries reuse it).
+        if (!created.current && h) {
+          const book = async (holdId: string, paymentMode: PayMode) =>
+            createBooking({ eventId, quantities: qty, attendees, billing, phase4: { holdId, paymentMode } }, idemKey.current);
+          // A free booking ignores the mode, but only "pay at the venue" ones can be
+          // cancelled (POST …/cancel answers 409 not_pay_at_venue otherwise).
+          const bookMode: PayMode = totalCents === 0 ? 'payAtVenue' : payMode;
+          let res;
+          try {
+            res = await book(h.holdId, bookMode);
+          } catch (e) {
+            const code = checkoutErrorCode(e);
+            if (code === 'hold_expired') {
+              // The hold ran out meanwhile: take a new one and try once more.
+              holdRef.current = null;
+              const again = await syncHold(qty);
+              if (!again) return;
+              idemKey.current = idempotencyKey();
+              res = await book(again.holdId, bookMode);
+            } else if (code === 'pay_at_venue_disabled' && !ONLINE_PAYMENTS_LIVE) {
+              idemKey.current = idempotencyKey();
+              res = await book(h.holdId, 'payNow');
+            } else throw e;
+          }
+          created.current = { reservationId: res.reservationId, bookingRef: res.bookingRef, status: res.status, savingsCents: res.savingsCents };
           consumed.current = true;
         }
-        reservationId = created.current.reservationId;
-        status = created.current.status;
+        const c = created.current!;
+        reservationId = c.reservationId;
+        bookingRef = c.bookingRef;
+        status = c.status;
+        serverSavings = c.savingsCents;
         if (charge) {
+          // Route 148; the test-mode payment stands in while it is missing.
           const pay = await startPayment(reservationId, { method: method.kind, paymentMethodId: method.id }).catch(() => null);
           if (pay?.kind === 'unavailable') {
             if (!(await payMock())) return;
@@ -321,13 +409,13 @@ export default function CheckoutPage({
           } else paid = pay?.kind === 'started' && pay.status === 'succeeded';
         }
       } else {
-        // Pay first: a declined payment creates nothing.
+        // Holds unreachable: book without one. Pay first: a declined payment creates nothing.
         if (charge && !(await payMock())) return;
         const res = await createReservation({ eventId, userId, quantities: qty, attendees, billing, status: 'pending' });
         reservationId = res.reservationId;
         consumed.current = true;
         paid = mockPaid = charge;
-        if (totalCents > 0) await recordMockBooking(currentBookingsUser(), reservationId, { mode, paidAll: charge });
+        if (charge) await recordMockBooking(currentBookingsUser(), reservationId, { mode: payMode, paidAll: true });
       }
       if (mockPaid) {
         // Remember the paid tickets on the device (the API doesn't know about test payments).
@@ -343,15 +431,18 @@ export default function CheckoutPage({
       void refreshBookings({ force: true });
       setDone({
         reservationId,
+        bookingRef,
         count: totalQty,
         totalCents,
-        savingsCents,
-        mode: totalCents > 0 ? mode : null,
+        savingsCents: serverSavings ?? savingsCents,
+        mode: totalCents > 0 ? payMode : null,
         paid: paid && totalCents > 0,
         pending: (status ?? '').toLowerCase() === 'pending' && event.approvalMode != null && event.approvalMode !== 'auto',
       });
     } catch (e: unknown) {
-      Alert.alert(t('bookings.co.failed'), e instanceof Error ? e.message : String(e));
+      const code = checkoutErrorCode(e);
+      if (code && code !== 'not_found') setHoldIssue({ code, message: e instanceof Error ? e.message : String(e) });
+      else Alert.alert(t('bookings.co.failed'), e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -363,13 +454,20 @@ export default function CheckoutPage({
   const startD = event.startsAtIso ? new Date(event.startsAtIso) : null;
   const endText = startD && end && !Number.isNaN(end.getTime()) ? endLabel(startD, end, locale) : null;
   const when = whenBase && endText && !whenBase.includes(endText) ? `${whenBase} → ${endText}` : whenBase;
-  const venueObj = eventFields && typeof eventFields.venue === 'object' ? eventFields.venue : null;
+  const venueObj = eventFields?.venueInfo ?? (eventFields && typeof eventFields.venue === 'object' ? eventFields.venue : null);
   const address = venueObj?.addressLine1 ?? eventFields?.addressLine1 ?? null;
   const where = [venueObj?.name ?? event.venue, address ?? event.city].filter(Boolean).join(' · ');
+  const issueText = holdIssue
+    ? holdIssue.code === 'max_per_order'
+      ? t('bookings.co.err.max_per_order', { count: maxPerOrder })
+      : holdIssue.code === 'other'
+        ? holdIssue.message || t('bookings.co.failed')
+        : t(`bookings.co.err.${holdIssue.code}`)
+    : null;
 
   let cta: { label: string; dark: boolean; icon: ReactElement | null };
   if (totalCents === 0) cta = { label: t('bookings.co.btnConfirmFree'), dark: false, icon: null };
-  else if (mode === 'payAtVenue') cta = { label: t('bookings.co.btnVenue', { price: fmt(totalCents) }), dark: false, icon: null };
+  else if (atDoor) cta = { label: t('bookings.co.btnVenue', { price: fmt(totalCents) }), dark: false, icon: null };
   else if (method.kind === 'apple_pay') cta = { label: t('bookings.co.btnApple', { price: fmt(totalCents) }), dark: true, icon: <Apple size={20} color={gs.white} fill={gs.white} /> };
   else if (method.kind === 'google_pay') cta = { label: t('bookings.co.btnGoogle', { price: fmt(totalCents) }), dark: true, icon: null };
   else cta = { label: t('bookings.co.btnCard', { price: fmt(totalCents) }), dark: false, icon: <CreditCard size={20} color={gs.white} /> };
@@ -526,8 +624,23 @@ export default function CheckoutPage({
             })}
           </Section>
 
+          {/* How to pay — no online payment yet: say plainly it is paid at the door. */}
+          {!ONLINE_PAYMENTS_LIVE && totalCents > 0 ? (
+            <Section title={t('bookings.co.howPay')}>
+              <View className="flex-row bg-white rounded-[24px] p-4" style={[softShadow, { gap: 14 }]}>
+                <View className="h-[52px] w-[52px] rounded-[16px] items-center justify-center" style={{ backgroundColor: gs.violetSoft }}>
+                  <Store size={22} color={gs.violetDark} />
+                </View>
+                <View className="flex-1" style={{ gap: 4 }}>
+                  <Text className="text-[17px] font-extrabold text-ink">{t('bookings.co.payDoor', { price: fmt(totalCents) })}</Text>
+                  <Text className="text-[14px] leading-[19px] text-muted">{t('bookings.co.payDoorSub')}</Text>
+                </View>
+              </View>
+            </Section>
+          ) : null}
+
           {/* How to pay — a real choice only when the event allows paying at the venue (Phase 4). */}
-          {payAtVenueOk && totalCents > 0 ? (
+          {ONLINE_PAYMENTS_LIVE && payAtVenueOk && totalCents > 0 ? (
             <Section title={t('bookings.co.howPay')}>
               <PayModeCard
                 selected={mode === 'payNow'}
@@ -550,7 +663,7 @@ export default function CheckoutPage({
           ) : null}
 
           {/* Payment method */}
-          {mode === 'payNow' && totalCents > 0 ? (
+          {ONLINE_PAYMENTS_LIVE && payMode === 'payNow' && totalCents > 0 ? (
             <Section title={t('bookings.co.method')}>
               <TestModeBadge />
               <View className="flex-row flex-wrap" style={{ gap: 10 }}>
@@ -595,8 +708,8 @@ export default function CheckoutPage({
                 .map((tt) => (
                   <Row
                     key={tt.id}
-                    label={`${types.length > 1 ? `${tt.name} · ` : ''}${t('bookings.co.line', { count: quantities[tt.id], price: fmt(effectivePriceCents(tt)) })}`}
-                    value={fmt((quantities[tt.id] ?? 0) * effectivePriceCents(tt))}
+                    label={`${types.length > 1 ? `${tt.name} · ` : ''}${t('bookings.co.line', { count: quantities[tt.id], price: fmt(unitCents(tt)) })}`}
+                    value={fmt((quantities[tt.id] ?? 0) * unitCents(tt))}
                   />
                 ))}
               <Row label={t('bookings.co.fee')} value={feeCents === 0 ? t('bookings.co.free') : fmt(feeCents)} valueColor={feeCents === 0 ? gs.green : undefined} />
@@ -615,12 +728,18 @@ export default function CheckoutPage({
               ) : null}
               <View className="flex-row items-baseline justify-between pt-3" style={{ borderTopWidth: 1.5, borderTopColor: gs.surface2 }}>
                 <Text className="text-[19px] font-extrabold text-ink">
-                  {totalCents === 0 ? t('bookings.co.total') : mode === 'payAtVenue' ? t('bookings.co.totalVenue') : t('bookings.co.totalNow')}
+                  {totalCents === 0 ? t('bookings.co.total') : atDoor ? t('bookings.co.totalVenue') : t('bookings.co.totalNow')}
                 </Text>
                 <Text className="text-[24px] font-extrabold text-ink">{fmt(totalCents)}</Text>
               </View>
               <Text className="text-[13px] text-muted leading-[18px]">
-                {mode === 'payAtVenue' && totalCents > 0 ? t('bookings.co.noteVenue') : t('bookings.co.noteNow')}
+                {totalCents === 0
+                  ? t('bookings.co.noteFree')
+                  : !ONLINE_PAYMENTS_LIVE
+                    ? t('bookings.co.noteDoor')
+                    : payMode === 'payAtVenue'
+                      ? t('bookings.co.noteVenue')
+                      : t('bookings.co.noteNow')}
               </Text>
             </View>
             <Text className="text-[12px] leading-[18px] text-muted text-center px-3">
@@ -641,10 +760,10 @@ export default function CheckoutPage({
       {/* Sticky CTA */}
       <View className="absolute left-0 right-0 bottom-0 px-5 pt-3" style={{ paddingBottom: Math.max(insets.bottom, 16) + 8, backgroundColor: gs.surface }}>
         <FadeTop />
-        {payError ? (
+        {payError || issueText ? (
           <View accessibilityRole="alert" className="rounded-2xl px-4 py-3 mb-2.5" style={{ backgroundColor: gs.dangerSoft }}>
             <Text className="text-[14px] font-semibold text-center" style={{ color: gs.danger }}>
-              {payError}
+              {payError ?? issueText}
             </Text>
           </View>
         ) : null}
@@ -840,7 +959,8 @@ function DoneView({
 }: Readonly<{ done: Done; event: Event; when: string; fmt: (c: number) => string; onView: () => void; onBackToEvent: () => void }>): ReactElement {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const venue = done.mode === 'payAtVenue';
+  // Not paid in the app (pay at venue, or online payment not live yet): paid at the door.
+  const venue = done.mode != null && !done.paid && (done.mode === 'payAtVenue' || !ONLINE_PAYMENTS_LIVE);
   const title = done.pending ? t('bookings.co.donePending') : done.paid ? t('bookings.co.doneNow') : t('bookings.co.doneBooked');
   let sub: string;
   if (done.pending) sub = t('bookings.co.subPending');
@@ -849,6 +969,7 @@ function DoneView({
   else sub = t('bookings.co.subReady', { count: done.count });
   const state = done.paid ? t('bookings.co.statusPaid') : venue ? t('bookings.co.statusVenue') : t('bookings.co.statusReserved');
   const line = [t('bookings.ticketsCount', { count: done.count }), done.totalCents > 0 ? fmt(done.totalCents) : t('gs.free'), state].join(' · ');
+  const ref = done.bookingRef ? t('bookings.booking', { ref: done.bookingRef }) : null;
 
   return (
     <View className="flex-1" style={{ backgroundColor: gs.surface }}>
@@ -865,7 +986,7 @@ function DoneView({
             {title}
           </Text>
           <Text className="text-[16px] leading-[24px] text-muted text-center mt-3 px-4">{sub}</Text>
-          {done.mode ? (
+          {done.paid ? (
             <View className="mt-4">
               <TestModeBadge compact />
             </View>
@@ -885,6 +1006,11 @@ function DoneView({
             <Text className="text-[13px] text-muted" numberOfLines={1}>
               {line}
             </Text>
+            {ref ? (
+              <Text className="text-[13px] font-bold text-subtle" numberOfLines={1} selectable>
+                {ref}
+              </Text>
+            ) : null}
           </View>
         </View>
       </ScrollView>

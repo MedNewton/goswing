@@ -5,6 +5,9 @@ import type { MockHandler } from '../api/router';
 import { EVENTS } from './core';
 import { at, inHours } from './time';
 
+/** Live shape of a review list with no review (routes 157 / 158, organizer reviews). */
+const EMPTY_REVIEWS = { summary: { average: 0, count: 0, breakdown: { '5': 0, '4': 0, '3': 0, '2': 0, '1': 0 } }, items: [], nextCursor: null, hasMore: false };
+
 type V = Record<string, unknown> & { id: string; name: string };
 
 const H = (opens: string, closes: string, days: number[] = [0, 1, 2, 3, 4, 5, 6]) => days.map((day) => ({ day, opens, closes }));
@@ -49,6 +52,8 @@ const ARTISTS = [
   { id: 'a-moreau', slug: 'moreau', name: 'Moreau', kind: 'dj', avatarUrl: null, genres: ['Minimal', 'Micro-house'], city: 'Paris', followerCount: 9400, isVerified: true, isFollowing: false },
   { id: 'a-quartet', slug: 'quartet-bleu', name: 'Le Quartet Bleu', kind: 'band', avatarUrl: null, genres: ['Jazz'], city: 'Paris', followerCount: 2100, isVerified: false, isFollowing: false },
 ];
+
+const NOVA = { id: 'a-nova', slug: 'nova', name: 'Nova Lune', kind: 'singer', avatarUrl: null, genres: ['Pop'], city: 'Lyon', followerCount: 800, isVerified: false, isFollowing: false };
 
 const gig = (eventId: string, setStart: string | null, setEnd: string | null, headliner: boolean) => {
   const e = EVENTS.find((x) => x.id === eventId)!;
@@ -111,8 +116,8 @@ export const discoverHandlers: MockHandler[] = [
       votesPerUser: 3,
       myVotesLeft: 2,
       items: [
-        { trackId: 't1', title: 'Velvet Hours', artistName: 'Lina K.', artworkUrl: null, voteCount: 128, votedByMe: true },
-        { trackId: 't2', title: 'Midnight Static', artistName: 'Moreau', artworkUrl: null, voteCount: 96, votedByMe: false },
+        { trackId: 't1', title: 'Velvet Hours', artistName: 'Lina K.', artworkUrl: null, provider: 'deezer', providerTrackId: '3135556', voteCount: 128, votedByMe: true },
+        { trackId: 't2', title: 'Midnight Static', artistName: 'Moreau', artworkUrl: null, provider: 'deezer', providerTrackId: '1109731', voteCount: 96, votedByMe: false },
         { trackId: 't3', title: 'Oberkampf Lights', artistName: 'Nadia R.', artworkUrl: null, voteCount: 41, votedByMe: false },
       ],
     }),
@@ -177,50 +182,89 @@ export const discoverHandlers: MockHandler[] = [
         ? {
             summary: { average: 4.8, count: 412, breakdown: { 5: 330, 4: 60, 3: 14, 2: 5, 1: 3 } },
             items: [
-              { id: 'rv1', rating: 5, comment: 'Best jazz cellar in the 11th. Book early, it fills up fast.', createdAt: at(-3, 22), author: { displayName: 'Inès R.', avatarUrl: null }, helpfulCount: 12, adminReply: null },
-              { id: 'rv2', rating: 4, comment: 'Great quartet, cocktails a bit pricey.', createdAt: at(-10, 22), author: { displayName: 'Samir L.', avatarUrl: null }, helpfulCount: 3, adminReply: 'Thanks Samir! Happy hour runs until 21:00.' },
+              { id: 'rv1', rating: 5, comment: 'Best jazz cellar in the 11th. Book early, it fills up fast.', createdAt: at(-3, 22), author: { displayName: 'Inès R.', avatarUrl: null }, helpfulCount: 12, isHelpfulByMe: false, adminReply: null },
+              { id: 'rv2', rating: 4, comment: 'Great quartet, cocktails a bit pricey.', createdAt: at(-10, 22), author: { displayName: 'Samir L.', avatarUrl: null }, helpfulCount: 3, isHelpfulByMe: true, adminReply: 'Thanks Samir! Happy hour runs until 21:00.' },
             ],
             nextCursor: null,
             hasMore: false,
           }
-        : { summary: { average: 0, count: 0, breakdown: {} }, items: [], nextCursor: null, hasMore: false },
+        : EMPTY_REVIEWS,
   },
+  // Route 158 — "Soirée Jazz Live" (e2) has reviews; other events none (as on the live server today).
+  {
+    method: 'GET',
+    path: /^\/v1\/events\/([^/]+)\/reviews$/,
+    handle: (r) =>
+      r.params[0] === 'e2'
+        ? {
+            summary: { average: 4.5, count: 2, breakdown: { '5': 1, '4': 1, '3': 0, '2': 0, '1': 0 } },
+            items: [
+              { id: 'erv1', rating: 5, comment: 'The quartet was on fire, great sound in the cellar.', createdAt: at(-6, 23), author: { displayName: 'Léa M.', avatarUrl: null }, helpfulCount: 4, isHelpfulByMe: false, adminReply: null },
+              { id: 'erv2', rating: 4, comment: 'Lovely night, a bit crowded near the bar.', createdAt: at(-7, 23), author: { displayName: 'Hugo P.', avatarUrl: null }, helpfulCount: 0, isHelpfulByMe: false, adminReply: 'Thanks Hugo, a second bar opens next month!' },
+            ],
+            nextCursor: null,
+            hasMore: false,
+          }
+        : EMPTY_REVIEWS,
+  },
+  // Route 159 — "rv1" plays the user's own review (403).
+  {
+    method: 'PUT',
+    path: /^\/v1\/reviews\/([^/]+)\/helpful$/,
+    handle: (r) =>
+      r.params[0] === 'rv1' ? { status: 403, json: { error: { code: 'forbidden', message: 'Cannot mark your own review' } } } : { helpfulCount: r.params[0] === 'rv2' ? 3 : 5, isHelpfulByMe: true },
+  },
+  { method: 'DELETE', path: /^\/v1\/reviews\/([^/]+)\/helpful$/, handle: (r) => ({ helpfulCount: r.params[0] === 'rv2' ? 2 : 4, isHelpfulByMe: false }) },
   { method: 'POST', path: /^\/v1\/venues\/([^/]+)\/reviews$/, handle: (r) => ({ status: 201, json: { id: 'rv-new', ...(r.body as object) } }) },
   { method: 'PUT', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: true, followerCount: 3101 }) },
   { method: 'PUT', path: /^\/v1\/me\/venue-alerts\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], notifyNewEvents: true }) },
   { method: 'DELETE', path: /^\/v1\/me\/venue-alerts\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], notifyNewEvents: false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-venues\/([^/]+)$/, handle: (r) => ({ venueId: r.params[0], isFollowing: false, followerCount: 3099 }) },
-  {
-    method: 'GET',
-    path: /^\/v1\/me\/review-eligibility$/,
-    handle: (r) =>
-      r.query.get('targetId') === 'v-caveau'
-        ? { items: [{ targetType: 'venue', targetId: 'v-caveau', targetName: 'Le Caveau Bleu', imageUrl: null, reservationId: 'r-old', visitDate: at(-13, 21), eventTitle: 'Soirée Jazz Live', reviewed: false }] }
-        : { items: [] },
-  },
+  // Review eligibility (route 154): preview/fixtures/profile.ts, filtered by targetType / targetId.
 
   // Artists (Phase 4).
   {
     method: 'GET',
     path: /^\/v1\/discover\/artists$/,
-    // Pick "Lyon" in the city sheet to see the "Artists are coming soon" state.
-    handle: (r) => (r.query.get('city') ?? '').toLowerCase() === 'lyon' ? { status: 404, json: { error: { code: 'not_found', message: 'No route' } } } : ({
-      items: ARTISTS.map((a, i) => ({ rank: i + 1, artist: a, gigsInPeriod: GIGS[a.id].length + 2, nextGig: GIGS[a.id][0] })),
-      nextCursor: null,
-      hasMore: false,
-    }),
+    // Like the live server: a city or lat/lng is required. Pick "Lyon" in the
+    // city sheet to see the empty state ("No artists playing this month").
+    handle: (r) => {
+      const city = (r.query.get('city') ?? '').toLowerCase();
+      if (!city && !(r.query.get('lat') && r.query.get('lng'))) {
+        return { status: 400, json: { error: { code: 'validation_failed', message: 'city or lat/lng is required', details: { field: 'city' } } } };
+      }
+      const period = { from: at(0, 0), to: at(30, 0) };
+      if (city === 'lyon') return { items: [], nextCursor: null, hasMore: false, period };
+      return {
+        items: ARTISTS.map((a, i) => ({ rank: i + 1, artist: a, gigsInPeriod: GIGS[a.id].length + 2, nextGig: GIGS[a.id][0] })),
+        nextCursor: null,
+        hasMore: false,
+        period,
+      };
+    },
   },
+  {
+    method: 'GET',
+    path: /^\/v1\/artists$/,
+    // Route 138 search. "Nova" is an artist without a gig this month (search only).
+    handle: (r) => {
+      const q = (r.query.get('q') ?? '').toLowerCase();
+      const all = [...ARTISTS, NOVA];
+      return { items: all.filter((a) => !q || a.name.toLowerCase().includes(q)), nextCursor: null, hasMore: false };
+    },
+  },
+  { method: 'GET', path: /^\/v1\/me\/followed-artists$/, handle: () => ({ items: ARTISTS.filter((a) => a.isFollowing), nextCursor: null, hasMore: false }) },
   {
     method: 'GET',
     path: /^\/v1\/artists\/([^/]+)$/,
     handle: (r) => {
-      const a = ARTISTS.find((x) => x.id === r.params[0] || x.slug === r.params[0]);
-      if (!a) return { status: 404, json: { error: { code: 'not_found', message: 'Artist not found' } } };
+      const a = [...ARTISTS, NOVA].find((x) => x.id === r.params[0] || x.slug === r.params[0]);
+      if (!a) return { status: 404, json: { error: { code: 'not_found', message: 'Not found', details: { artist_id: r.params[0] } } } };
       return {
         ...a,
         bio: a.id === 'a-lina' ? 'Paris-based selector known for long, warm deep house sets and late-night closing slots.' : null,
         coverImageUrl: null,
-        gigsThisMonth: GIGS[a.id].length + 2,
+        gigsThisMonth: (GIGS[a.id] ?? []).length + (GIGS[a.id] ? 2 : 0),
         links: { spotifyUrl: 'https://open.spotify.com/', appleMusicUrl: null, soundcloudUrl: a.id === 'a-lina' ? 'https://soundcloud.com/' : null, youtubeUrl: 'https://youtube.com/', instagramHandle: 'lina.k.dj', websiteUrl: null },
         playsWith: [
           { type: 'organizer', id: 'org-nb', name: 'Nuit Blanche Collective' },
@@ -234,7 +278,10 @@ export const discoverHandlers: MockHandler[] = [
   {
     method: 'GET',
     path: /^\/v1\/artists\/([^/]+)\/gigs$/,
-    handle: (r) => ({ items: r.query.get('when') === 'past' ? [] : GIGS[r.params[0]] ?? [], nextCursor: null, hasMore: false }),
+    handle: (r) =>
+      [...ARTISTS, NOVA].some((a) => a.id === r.params[0] || a.slug === r.params[0])
+        ? { items: r.query.get('when') === 'past' ? [] : GIGS[r.params[0]] ?? [], nextCursor: null, hasMore: false }
+        : { status: 404, json: { error: { code: 'not_found', message: 'Not found', details: { artist_id: r.params[0] } } } },
   },
   { method: 'PUT', path: /^\/v1\/me\/followed-artists\/([^/]+)$/, handle: (r) => ({ artistId: r.params[0], isFollowing: true, followerCount: 22001, notifyGigs: (r.body as { notifyGigs?: boolean } | undefined)?.notifyGigs ?? false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-artists\/([^/]+)$/, handle: (r) => ({ artistId: r.params[0], isFollowing: false, followerCount: 21999 }) },
@@ -244,6 +291,7 @@ export const discoverHandlers: MockHandler[] = [
     method: 'GET',
     path: /^\/v1\/organizers\/([^/]+)\/reviews$/,
     handle: () => ({
+      summary: { average: 4.5, count: 2, breakdown: { '5': 1, '4': 1, '3': 0, '2': 0, '1': 0 } },
       items: [
         { id: 'or1', userId: 'u1', userName: 'Karim L.', userAvatarUrl: null, rating: 5, comment: 'Always a great crowd and on-time doors.', eventId: 'e1', eventTitle: 'Deep House Session', createdAt: at(-4, 12) },
         { id: 'or2', userId: 'u2', userName: 'Julie V.', userAvatarUrl: null, rating: 4, comment: 'Good sound, long queue at the cloakroom.', eventId: 'e8', eventTitle: 'Student Night', createdAt: at(-15, 12) },

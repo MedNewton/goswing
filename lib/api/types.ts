@@ -53,6 +53,8 @@ export type ApiEvent = Readonly<{
   sharingEnabled?: boolean | null;
   policies?: ReadonlyArray<unknown> | null;
   location?: ApiLatLng | null;
+  /** Phase 4 § C.2 — up to 3 artists, headliners first. */
+  lineupPreview?: ReadonlyArray<Readonly<{ artistId?: string | null; name?: string | null; avatarUrl?: string | null; isHeadliner?: boolean | null }>> | null;
 }>;
 
 export type ApiMiniEvent = Readonly<{
@@ -146,6 +148,8 @@ export type ApiUserSettings = Readonly<{
   savePaymentInfo?: boolean | null;
   autoReloadWallet?: boolean | null;
   emailReceipts?: boolean | null;
+  /** App / email language (Phase 4 § K.7). */
+  language?: 'en' | 'fr' | null;
   createdAt?: string | null;
   updatedAt?: string | null;
 }>;
@@ -484,6 +488,12 @@ export type ApiMyReviewsResponse = Readonly<{
     publishedCount?: number | null;
     draftCount?: number | null;
     averageRating?: number | null;
+  }> | null;
+  /** Phase 4 § I.6 (replaces `totals`). */
+  stats?: Readonly<{
+    count?: number | null;
+    averageGiven?: number | null;
+    helpfulReceived?: number | null;
   }> | null;
   nextCursor?: string | null;
   hasMore?: boolean;

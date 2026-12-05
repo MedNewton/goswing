@@ -105,6 +105,15 @@ export const profileHandlers: MockHandler[] = [
     handle: (r) => {
       const body = (r.body ?? {}) as Record<string, unknown>;
       if (body.username === 'taken') return { status: 409, json: { error: { code: 'username_taken', message: 'Username already in use' } } };
+      // Same rejections as the live server (400 validation_failed { field, reason }).
+      const invalid = (field: string, reason: string, message: string): MockResult => ({
+        status: 400,
+        json: { error: { code: 'validation_failed', message, details: { field, reason } } },
+      });
+      if ('username' in body && !body.username && profile.username) return invalid('username', 'invalid', 'username cannot be removed');
+      if (body.username === 'admin' || body.username === 'goswing') return invalid('username', 'reserved', 'This username is reserved');
+      if (typeof body.dateOfBirth === 'string' && Date.now() - Date.parse(body.dateOfBirth) < 16 * 365.25 * 86400_000)
+        return invalid('dateOfBirth', 'under_minimum_age', 'You must be at least 16 years old');
       profile = { ...profile, ...body };
       return profile;
     },
@@ -136,6 +145,7 @@ export const profileHandlers: MockHandler[] = [
   { method: 'GET', path: /^\/v1\/me\/followed-organizers$/, handle: () => ({ items: followed, hasMore: false }) },
   { method: 'DELETE', path: /^\/v1\/me\/followed-organizers\/([^/]+)$/, handle: (r) => ((followed = followed.filter((o) => o.id !== r.params[0])), { organizerId: r.params[0], isFollowing: false }) },
   { method: 'GET', path: /^\/v1\/me\/saved-songs$/, handle: p4(() => ({ items: songs, nextCursor: null, hasMore: false })) },
+  { method: 'PUT', path: /^\/v1\/me\/saved-songs$/, handle: (r) => ({ status: 201, json: { id: `song-${Date.now()}`, ...(r.body as object), fromEvent: null, savedAt: new Date().toISOString() } }) },
   { method: 'DELETE', path: /^\/v1\/me\/saved-songs\/([^/]+)$/, handle: (r) => ((songs = songs.filter((s) => s.id !== r.params[0])), { status: 204, json: undefined }) },
 
   // Reviews
@@ -152,12 +162,15 @@ export const profileHandlers: MockHandler[] = [
   {
     method: 'GET',
     path: /^\/v1\/me\/review-eligibility$/,
-    handle: p4(() => ({
-      items: [
-        { targetType: 'event', targetId: 'e2', targetName: 'Soirée Jazz Live', imageUrl: null, reservationId: 'res-9', visitDate: daysAgo(5), eventTitle: 'Soirée Jazz Live', reviewed: false },
-        { targetType: 'venue', targetId: 'venue-e1', targetName: 'Studio Neuf', imageUrl: null, reservationId: 'res-8', visitDate: daysAgo(12), eventTitle: 'Deep House Session', reviewed: false },
-      ],
-    })),
+    // Filters like the live route: an empty list for a target means "only guests who booked can review".
+    handle: (r) =>
+      p4(() => ({
+        items: [
+          { targetType: 'event', targetId: 'e2', targetName: 'Soirée Jazz Live', imageUrl: null, reservationId: 'res-9', visitDate: daysAgo(5), eventTitle: 'Soirée Jazz Live', reviewed: false },
+          { targetType: 'venue', targetId: 'venue-e1', targetName: 'Studio Neuf', imageUrl: null, reservationId: 'res-8', visitDate: daysAgo(12), eventTitle: 'Deep House Session', reviewed: false },
+          { targetType: 'venue', targetId: 'v-caveau', targetName: 'Le Caveau Bleu', imageUrl: null, reservationId: 'r-old', visitDate: daysAgo(13), eventTitle: 'Soirée Jazz Live', reviewed: false },
+        ].filter((i) => (!r.query.get('targetType') || i.targetType === r.query.get('targetType')) && (!r.query.get('targetId') || i.targetId === r.query.get('targetId'))),
+      }))(),
   },
   {
     method: 'PATCH',

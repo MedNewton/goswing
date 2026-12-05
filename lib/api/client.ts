@@ -165,6 +165,39 @@ export async function apiCall<T>(
   return (await res.json()) as T;
 }
 
+export type ConditionalResult<T> =
+  | Readonly<{ notModified: true }>
+  | Readonly<{ notModified: false; data: T; etag: string | null }>;
+
+/**
+ * GET with `If-None-Match` (spec § A.5): `{ notModified: true }` on 304, else
+ * the body and the new `ETag`. Used for lists the app polls (vote list).
+ */
+export async function apiGetConditional<T>(path: string, etag: string | null, opts: Pick<ApiCallOptions, 'query' | 'signal'> = {}): Promise<ConditionalResult<T>> {
+  const getter = tokenGetter;
+  const token = getter ? await getter() : null;
+  if (!token) throw new ApiError('unauthenticated', 'No Clerk session token available.', null, 401);
+  const headers: Record<string, string> = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+  if (etag) headers['If-None-Match'] = etag;
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(path, opts.query), { method: 'GET', headers, signal: opts.signal });
+  } catch (e) {
+    throw new ApiError('network_error', e instanceof Error ? e.message : String(e), null, 0);
+  }
+  if (res.status === 304) return { notModified: true };
+  if (!res.ok) {
+    const errBlock = (await parseErrorBody(res))?.error ?? {};
+    throw new ApiError(
+      typeof errBlock.code === 'string' ? errBlock.code : `http_${res.status}`,
+      typeof errBlock.message === 'string' ? errBlock.message : res.statusText || 'Request failed',
+      errBlock.details ?? null,
+      res.status,
+    );
+  }
+  return { notModified: false, data: (await res.json()) as T, etag: res.headers.get('ETag') };
+}
+
 export function makeBoundApiCall(getToken: TokenGetter): BoundApiCall {
   return <T>(path: string, opts?: ApiCallOptions) => apiCall<T>(getToken, path, opts);
 }

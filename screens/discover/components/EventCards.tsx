@@ -84,6 +84,8 @@ export function EventRowCard({
   const dist = formatDistance(distanceKm);
   const price = eventPriceLabel(ev, t);
   const going = ev.attendeeCount ? t('gs.going', { count: compactCount(ev.attendeeCount) as unknown as number }) : null;
+  // Phase 4 lineupPreview: headliners come first.
+  const artists = (ev.lineupPreview ?? []).slice(0, 2).map((a) => a.name).join(', ');
   return (
     <Pressable
       onPress={onPress}
@@ -103,6 +105,11 @@ export function EventRowCard({
         <Text className="mt-0.5 text-[13px] text-muted" numberOfLines={1}>
           {[ev.venue, dist, going].filter(Boolean).join(' · ')}
         </Text>
+        {artists ? (
+          <Text className="mt-0.5 text-[13px] font-semibold text-subtle" numberOfLines={1}>
+            {t('discover.withArtists', { names: artists })}
+          </Text>
+        ) : null}
         {price ? <Text className="mt-1 text-[18px] font-extrabold text-ink">{price}</Text> : null}
       </View>
     </Pressable>
