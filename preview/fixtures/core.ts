@@ -115,6 +115,7 @@ const SETTINGS = {
   savePaymentInfo: true,
   autoReloadWallet: false,
   emailReceipts: true,
+  language: 'en',
 };
 
 const TICKET_TYPES = (eventId: string) => [
@@ -142,6 +143,9 @@ export const coreHandlers: MockHandler[] = [
   { method: 'GET', path: /^\/v1\/organizers\/([^/]+)\/summary$/, handle: (r) => ({ id: r.params[0], avgRating: 4.7, reviewCount: 128 }) },
   { method: 'GET', path: /^\/v1\/organizers\/([^/]+)\/events$/, handle: (r) => EVENTS.filter((e) => e.organizerId === r.params[0]) },
   { method: 'GET', path: /^\/v1\/organizers\/([^/]+)\/gallery$/, handle: () => ({ items: [] }) },
+  // Routes 208 / 209 (organizer / venue posts): empty, like most of the live data.
+  { method: 'GET', path: /^\/v1\/organizers\/([^/]+)\/posts$/, handle: () => ({ items: [], nextCursor: null, hasMore: false }) },
+  { method: 'GET', path: /^\/v1\/venues\/([^/]+)\/posts$/, handle: () => ({ items: [], nextCursor: null, hasMore: false }) },
   { method: 'GET', path: /^\/v1\/organizers\/([^/]+)\/reviews$/, handle: () => ({ items: [], nextCursor: null, hasMore: false }) },
   { method: 'GET', path: /^\/v1\/me\/favorites\/ids$/, handle: () => ({ eventIds: ['e3', 'e7'] }) },
   { method: 'PUT', path: /^\/v1\/me\/favorites\/([^/]+)$/, handle: (r) => ({ eventId: r.params[0], favorite: true }) },
