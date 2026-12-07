@@ -24,6 +24,10 @@ Ce document spécifie **chaque évolution backend dont le nouveau site a besoin*
 
 La permission d'équipe « Social » est stockée (§ F) mais rien dans la Phase 5 ne l'utilise encore.
 
+**Pas encore de paiements.** Stripe n'est pas mis en place. Dans l'application, pendant la phase de test, les billets s'« achètent » en un clic et aucun argent ne circule. La Phase 5 fonctionne donc en **mode test** (§ A.9) :
+- **Pas construit maintenant :** le § P (finances, versements, commission : routes 349–376, EXT 95–101 et EXT 150), le lien de paiement de la route 311 et le blocage `422 payouts_not_set_up`. Le § P reste dans ce document pour ne pas perdre le travail de conception ; il sera construit au lancement des paiements.
+- **Construit maintenant, en mode test :** tout le reste. Les remboursements et annulations ne changent que des statuts (§ A.9).
+
 **Références :** un « § X.n » seul désigne une section de ce document. Les sections des documents précédents s'écrivent « Phase 2 § X.n », « Phase 3 § X.n » ou « Phase 4 § X.n ». « Route NN » ou un numéro seul renvoie au numéro du catalogue de routes.
 
 Les routes sont numérotées à partir de **215**, pour que le catalogue reste continu :
@@ -203,18 +207,39 @@ Le site public est rendu par notre serveur Next.js.
 | `forbidden_permission` | 403 | Rôle ou permission manquant (`details.required`) |
 | `event_not_in_scope` | 403 | Un membre agit hors de `eventAccess` |
 | `partner_not_verified` | 403 | Barrière de vérification (§ E) |
-| `payouts_not_set_up` | 422 | Les billets payants exigent d'abord la configuration des versements (§ P) |
+| `payouts_not_set_up` | 422 | Les billets payants exigent d'abord la configuration des versements (§ P). Jamais renvoyé en mode test (§ A.9) |
+| `payments_disabled` | 422 | Action qui exige de vrais paiements alors que les paiements sont désactivés (§ A.9) |
 | `unknown_export_kind` | 422 | § A.5 |
 
 Chaque domaine peut ajouter ses propres codes. Ils sont listés avec les routes qui les utilisent.
 
 ---
 
+### A.9 Mode test : pas encore de paiements
+
+Tant que les paiements ne sont pas en production, la plateforme fonctionne en mode test. Un seul interrupteur, `payments.enabled`, est stocké dans la configuration de la plateforme (route 229) ; il vaut `false` pour l'instant. Tant qu'il vaut `false` :
+
+| Domaine | Comportement en mode test |
+|---|---|
+| Réservation client (route 145 et L.1 de la Phase 4, `paymentMode: payNow`) | Comme aujourd'hui : un clic, aucun prestataire. Les billets payants sont enregistrés comme payés, avec `paymentStatus: paid`, `paymentMethod: "test"` et le prix du billet comme montant. Aucuns frais de service client ne sont ajoutés (`serviceFee` = 0). |
+| Chiffres de revenus (tableau de bord 343, statistiques 345, aperçu de l'événement 77, listes de réservations 90/91) | Comptent ces réservations de test au prix du billet, pour que les écrans affichent des chiffres réalistes. La forme des réponses ne change pas. |
+| Remboursements (route 313, et refus 312, bannissement 328, annulation d'événement 270, qui l'appellent) | Fonctionnent comme spécifié, mais avec `method: "none"` : les billets sont annulés, les places reviennent au stock, la réservation passe à `refunded` ou `cancelled`, et le RefundRecord est `succeeded` immédiatement. Aucun appel au prestataire, aucune ligne de grand livre, aucune commission. La notification au client dit que la réservation est annulée ; elle ne parle pas d'argent. |
+| Réservation manuelle (route 311) | `paymentMode` ∈ `free`, `payAtVenue` seulement. `paymentLink` renvoie `422 payments_disabled`. |
+| Publication d'événements payants (§ G.8, contrôle 3) | Sautée : `422 payouts_not_set_up` n'est jamais renvoyé. |
+| Paiement sur place et porte (routes 184, 319, 320) | Fonctionnent comme spécifié : l'espèce et le terminal de carte du lieu sont saisis par l'équipe, sans prestataire. GoSwing Tap to Pay (Stripe Terminal) n'est pas disponible. |
+| Finances, versements, commission (§ P), demandes de remboursement et litiges | Pas construits. L'espace de travail masque ces écrans ou affiche « Bientôt disponible ». Les compteurs « à traiter » des demandes de remboursement, litiges et commission sont omis (§ O.2). Le `nextPayout` du tableau de bord vaut `null`. |
+| Vérification (§ E) | Construite. Seuls les champs fiscaux DAC7 (`tin`, `dateOfBirth`) sont facultatifs jusqu'au lancement des paiements : ils ne servent qu'à déclarer les revenus des partenaires. |
+| Exports | `transactions`, `statement` et `tax_report` ne sont pas disponibles (`422 unknown_export_kind`). |
+
+Au lancement des paiements, GoSwing active `payments.enabled`. Les réservations de test restent dans l'historique avec `paymentMethod: "test"`, et les chiffres financiers (§ P) ne comptent que les vrais paiements.
+
 ## B. Décisions attendues de GoSwing (à lire en premier)
 
 La maquette laisse certains choix ouverts, ou se contredit. Cette spécification est écrite avec l'option **recommandée** de chacun, pour que le backend puisse démarrer dès maintenant. Une réponse différente ne change que les routes citées dans la ligne concernée.
 
 ### B.1 Décisions qui structurent la construction
+
+Les paiements n'étant pas en production (§ A.9), **B1–B3, B9–B11, B15 et B16 peuvent attendre** leur lancement. Les autres sont nécessaires maintenant.
 
 Elles reviennent au responsable produit. Merci d'y répondre avant qu'OPTIDEEP démarre les sections concernées.
 
@@ -764,6 +789,7 @@ Valeurs métier affichées sur plusieurs pages (frais de service de la page év�
   "privacy": { "guestDataRetentionMonths": 24, "kybDocumentRetentionMonths": 60 },
   "support": { "guestResponseBusinessDays": 2, "partnerResponseHours": 24 },
   "verification": { "reviewBusinessDays": 2 },
+  "payments": { "enabled": false },
   "legal": {
     "partnerAgreement": { "version": "1.0", "effectiveAt": "2026-12-01T00:00:00.000Z" },
     "privacy": { "version": "1.0", "effectiveAt": "2026-12-01T00:00:00.000Z" },
@@ -1361,8 +1387,8 @@ Supprimer un document téléversé avant la soumission. **Accès :** propriétai
 | `registrationNumber` | obligatoire pour `professional`. FR : SIRET, 14 chiffres + contrôle de Luhn. MA : ICE, 15 chiffres. Autres pays : 5..30 caractères |
 | `legalAddress` | obligatoire, `line1`, `postalCode`, `city`, `countryCode` (ISO 3166-1) |
 | `vatNumber` | optionnel ; contrôle du format UE (`FR` + 11 caractères pour la France) |
-| `tin` | numéro d'identification fiscale DAC7. Obligatoire pour `individual` (FR : 13 chiffres). Pour `professional` en FR, vaut par défaut le SIREN (9 premiers chiffres du SIRET) quand il est vide. MA et autres : [TIN FORMAT TO CONFIRM WITH ACCOUNTANT] (format du TIN à confirmer avec le comptable) |
-| `dateOfBirth` | obligatoire pour `individual`, date ISO, âge ≥ 18 ; doit être `null` pour `professional` |
+| `tin` | numéro d'identification fiscale DAC7. Facultatif en mode test (§ A.9) ; une fois les paiements en production, obligatoire pour `individual` (FR : 13 chiffres). Pour `professional` en FR, vaut par défaut le SIREN (9 premiers chiffres du SIRET) quand il est vide. MA et autres : [TIN FORMAT TO CONFIRM WITH ACCOUNTANT] (format du TIN à confirmer avec le comptable) |
+| `dateOfBirth` | facultatif en mode test (§ A.9) ; une fois les paiements en production, obligatoire pour `individual`. Date ISO, âge ≥ 18 ; doit être `null` pour `professional` |
 | `certified` | obligatoire, doit valoir `true` (« Je certifie que les informations et les documents sont exacts et que je peux représenter… » — "I certify the information and documents are accurate and that I can represent…") |
 
 **Réponse 200 :** forme `LegalInfo` (le serveur renseigne `certifiedAt`, `certifiedBy`).
@@ -1486,7 +1512,7 @@ L'API fait foi ; les verrous du web (§ D.9) ne font que la refléter. `details`
 | Création / publication d'événement | 78 (création), 79 (statut → `published` ou `scheduled`) | **refusé** |
 | Événements, réservations, participants, contrôle d'entrée, porte, invités, avis, musique, analytique, rapports financiers, commission, exports | 75–77, 80, 86–108, 114, 176–185, 215–216 et les routes équivalentes nouvelles des autres sections | les listes renvoient vide ; les écritures sont **refusées** |
 | Visibilité publique | 1–6, 28–33, 116–132, 136, 220–223 | le partenaire, ses lieux et ses événements ne sont **pas renvoyés** (les listes les sautent, les détails répondent `404`) |
-| Ventes de billets payants | 145, 148, L.1 sur les événements du partenaire | refusé tant que non vérifié (`403 partner_not_verified`) ou tant que `payoutStatus ≠ active` (`422 payouts_not_set_up`, § P) |
+| Ventes de billets payants | 145, 148, L.1 sur les événements du partenaire | refusé tant que non vérifié (`403 partner_not_verified`) ; une fois les paiements en production, aussi refusé tant que `payoutStatus ≠ active` (`422 payouts_not_set_up`, § P) |
 
 ---
 
@@ -2227,7 +2253,7 @@ Le contrôle « Status » du formulaire correspond à `publish` + `publishAt` :
 **Vérifications avant `scheduled` ou `published`**, dans cet ordre. Elles sont aussi rejouées dans la tâche de publication :
 1. Partenaire vérifié, sinon `403 partner_not_verified`.
 2. Prêt à publier, sinon `422 not_ready_to_publish` avec `details.missing[]` ⊂ `title, startsAt, endsAt, place, heroImageUrl, ticketTiers`. Cela signifie un titre, un `startsAt` futur, un `endsAt`, un lieu (`venueId` ou les champs hors plateforme), une couverture, et au moins un tarif, tous valides.
-3. Versements. Tout tarif avec `priceCents > 0` exige que le compte de versement du partenaire soit actif (§ P), sinon **`422 payouts_not_set_up`** avec `details: { paidTierIds: [...], payoutStatus: "not_set_up" | "pending" | "restricted" }`. Les brouillons avec tarifs payants peuvent toujours être enregistrés. Les événements gratuits et sur liste d'invités ne sont jamais bloqués.
+3. Versements (**seulement si `payments.enabled` vaut true** ; sauté en mode test, § A.9). Tout tarif avec `priceCents > 0` exige que le compte de versement du partenaire soit actif (§ P), sinon **`422 payouts_not_set_up`** avec `details: { paidTierIds: [...], payoutStatus: "not_set_up" | "pending" | "restricted" }`. Les brouillons avec tarifs payants peuvent toujours être enregistrés. Les événements gratuits et sur liste d'invités ne sont jamais bloqués.
 
 **Effets quand l'événement devient public.** C'est-à-dire le premier moment où il est `published`, où son lieu est `not_needed` ou `approved`, et où `visibility = public` :
 - Si `notifyFollowers` est vrai et que `followersNotifiedAt` est nul, le serveur envoie un push aux abonnés de l'organisateur et aux abonnés aux alertes de nouveaux événements du lieu (routes 213–214). Puis il renseigne `followersNotifiedAt`. **Notifie :** `event.published_to_followers`. Le push n'est jamais envoyé deux fois : dépublier puis republier ne le renvoie pas.
@@ -2412,7 +2438,7 @@ Chiffres pour la fenêtre rouge d'annulation (« 121 guests will be refunded · 
 6. Les invités reçoivent un push et un email avec `message` (**Notifie :** `event.cancelled` aux détenteurs de billets ; `event.cancelled_at_venue` au partenaire lieu d'accueil).
 
 **Notes :**
-- Stripe n'est pas en production : d'ici là, les remboursements en ligne sont créés comme enregistrements de remboursement en attente dans le § P, et la réponse les compte quand même.
+- Mode test (§ A.9) : les remboursements ne sont que des changements de statut (`method: "none"`, `succeeded` immédiatement). `refundsCreated` et `refundAmountCents` les comptent quand même, pour que le partenaire voie ce qui a été annulé.
 - Erreurs :
   - `409 event_cancelled` (déjà fait ; avec la même `Idempotency-Key` → 200 avec le premier résultat) ;
   - `409 event_completed` ;
@@ -3499,6 +3525,8 @@ Ajouter au détail des Phases 3 / 4 :
 - Réservation `createdBy = staff`, `channel = staff`, `source = staff`. Profil client (§ L) retrouvé ou créé par e-mail/téléphone.
 - Refuse un client banni : 403 `guest_banned` (§ L.6).
 
+**Mode test (§ A.9) :** `paymentLink` renvoie `422 payments_disabled` ; `paymentLinkUrl` vaut toujours `null`.
+
 **Réponse 201 :** le détail du § J.3, plus `paymentLinkUrl` (string | null).
 
 **Notifie :** `booking.created` (fil du partenaire, pas pour les invitations) ; e-mail au client `guest.tickets_issued` ou `guest.payment_link` quand `sendTicketEmail`.
@@ -3563,6 +3591,7 @@ Modale de remboursement du détail d'une réservation (total ou partiel), aussi 
 - Le `status` de la réservation passe à `refunded` quand il ne reste aucun billet valide. Grand livre : une ligne `refund` (forme LedgerLine, § P) par remboursement ; la commission sur les ventes en ligne remboursées est annulée ; les frais de traitement du prestataire ne sont pas rendus par le prestataire et restent comme ligne de frais (décision au § B).
 - Avec des débits et transferts séparés (§ P.0), un remboursement après le transfert au partenaire annule d'autant ce transfert ; si le solde du partenaire est insuffisant, le montant devient « dû » et est compensé (§ P.15).
 - Une demande de remboursement ouverte sur la réservation est clôturée comme `approved` par cet appel.
+- **Mode test (§ A.9) :** chaque remboursement utilise `method: "none"`, est `succeeded` immédiatement et n'écrit aucune ligne de grand livre ; les billets sont annulés comme ci-dessus.
 - Les remboursements chez le prestataire sont asynchrones : `status: pending` jusqu'au webhook `charge.refunded` / `refund.updated` (route 150) → `succeeded | failed`. Échec → notification `refund.failed` au partenaire.
 
 **Réponse 201 :** `RefundRecord` + le `displayStatus` mis à jour.
@@ -4406,6 +4435,8 @@ Chaque `Notifie :` de cette partie correspond à une ligne ci-dessous. Les évé
 
 ## P. Finance, versements et commission
 
+> **Pas construit maintenant.** Les paiements ne sont pas en production (§ A.9). Cette section décrit la conception prévue pour le lancement des paiements ; OPTIDEEP ne doit pas le construire dans cette phase.
+
 Écrans : Finance (`finance`, S_WsPayments), Moyens de paiement et de versement (`payMethods`, S_WsPayMethods), Configuration des versements (`payoutSetup`, S_WsPayoutSetup), Commission et relevés (`commission`, S_WsCommission). Le rapprochement de la caisse à la porte partage des données avec le § K.
 **Accès pour toute la section :** propriétaire, admin (« Only Admins and Owners see this page », seuls les admins et propriétaires voient cette page). Les membres ne voient jamais la finance.
 **Bloqué (§ A.4) :** oui (403 `partner_not_verified`) pour toutes les routes sauf les routes de configuration des versements 354–358, que les partenaires en attente utilisent (« Before paid tickets », avant les billets payants).
@@ -4673,7 +4704,7 @@ Erreur : 422 `payouts_not_set_up` avec `details.missing` ⊂ `["payout_account",
 }
 ```
 
-- `policyCheck.result` ∈ `within | outside | required | unknown`. Calculé côté serveur à partir de la fenêtre de remboursement structurée de l'événement (`effectiveRefundPolicy.windowHours`, § G.5b ; marque substitutive `[YOUR REFUND POLICY]` (votre politique de remboursement)) : `required` quand la date, l'heure ou le lieu de l'événement ont changé après la réservation, ou que l'événement est annulé ; `unknown` quand il n'existe pas de politique structurée.
+- `policyCheck.result` ∈ `within | outside | required | unknown`. Calculé côté serveur à partir de la fenêtre de remboursement structurée de l'événement (`effectiveRefundPolicy.windowHours`, § G.5b ; placeholder `[YOUR REFUND POLICY]` (votre politique de remboursement)) : `required` quand la date, l'heure ou le lieu de l'événement ont changé après la réservation, ou que l'événement est annulé ; `unknown` quand il n'existe pas de politique structurée.
 - `source` ∈ `guest | event_change` (`event_change` = la demande a été faite après une modification de l'événement, « Event moved · Required » dans la maquette).
 - `status` ∈ `open | approved | declined | withdrawn`.
 
@@ -4987,7 +5018,9 @@ Merci de créer sur la préproduction (staging) :
 
 ## R. Valeurs métier encore manquantes (placeholders)
 
-La maquette laisse ces éléments sous forme de marques substitutives. Le backend stocke la plupart d'entre eux dans la configuration de la plateforme (route 229) ou dans le plan de frais (§ P.0), afin qu'ils puissent changer sans mise en production. **GoSwing doit fournir les valeurs.**
+Les valeurs de frais, versements, commission et TVA ci-dessous ne sont nécessaires qu'au lancement des paiements (§ A.9) ; les autres le sont dès maintenant.
+
+La maquette laisse ces éléments sous forme de placeholders. Le backend stocke la plupart d'entre eux dans la configuration de la plateforme (route 229) ou dans le plan de frais (§ P.0), afin qu'ils puissent changer sans mise en production. **GoSwing doit fournir les valeurs.**
 
 | Marque substitutive dans la maquette | Signification | Où le backend la conserve | Utilisée sur |
 |---|---|---|---|
@@ -5241,14 +5274,14 @@ Nous construisons le nouveau site écran par écran dès que ses routes sont en 
   - 265, 268, 269, 270.
 - **§ H :** 275–280.
 - **§ I :** EXT 66 / 67, 81–84, 86, 87.
-- **§ J :** EXT 90 / 91, plus 310–315.
+- **§ J :** EXT 90 / 91, plus 310–315 (311 et 313 en mode test, § A.9).
 - **§ K :** EXT 94, 182, 184, 185, plus 316, 317, 319, 320.
 - **§ L :** 322–330, et la tâche de conservation.
 - **§ M :** EXT 102, plus 331–333.
 - **§ O :** 343 (tableau de bord), 344 (à traiter), 346–348 (notifications, recherche), et le catalogue O.9.
 - **§ O.4 :** `source` / `channel` de la réservation sur 145 / L.1. C'est peu coûteux maintenant et nécessaire plus tard pour les statistiques.
 
-### Étape 4 — Paiements (quand Stripe est en ligne)
+### Étape 4 — Paiements (pas maintenant : seulement quand GoSwing lance les paiements, § A.9)
 
 - **§ P :** 349 et 351–374, EXT 96–101, EXT 150 (webhooks Connect), le blocage du § P.6, les tâches de transfert / relevé / prélèvement, et les exports `transactions`, `statement`, `tax_report`.
 - **Prérequis :** décisions B1–B3, B10, B11, B15–B17.

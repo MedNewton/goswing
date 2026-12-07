@@ -23,6 +23,10 @@ This document specifies **every backend change the new website needs**. Each par
 
 The "Social" team permission is stored (§ F) but nothing in Phase 5 uses it yet.
 
+**No payments yet.** Stripe is not set up. In the app, tickets are "bought" with one click during the test phase, and no money moves. Phase 5 therefore runs in **test mode** (§ A.9):
+- **Not built now:** § P (finance, payouts, commission: routes 349–376, EXT 95–101 and EXT 150), the payment link of route 311, and the payout gate `422 payouts_not_set_up`. § P stays in this document so the design work isn't lost; it will be built when payments start.
+- **Built now, in test mode:** everything else. Refunds and cancellations change statuses only (§ A.9).
+
 **References:** a bare "§ X.n" is a section of this document. Sections of earlier documents are written "Phase 2 § X.n", "Phase 3 § X.n" or "Phase 4 § X.n". "Route NN" or a bare number is the route catalog number.
 
 Routes are numbered from **215**, so the catalog stays contiguous:
@@ -202,18 +206,39 @@ The public site is rendered by our Next.js server.
 | `forbidden_permission` | 403 | Missing role or permission (`details.required`) |
 | `event_not_in_scope` | 403 | Member acts outside `eventAccess` |
 | `partner_not_verified` | 403 | Verification gate (§ E) |
-| `payouts_not_set_up` | 422 | Paid tickets need payouts set up first (§ P) |
+| `payouts_not_set_up` | 422 | Paid tickets need payouts set up first (§ P). Never returned in test mode (§ A.9) |
+| `payments_disabled` | 422 | An action that needs real payments while payments are off (§ A.9) |
 | `unknown_export_kind` | 422 | § A.5 |
 
 Each area may add its own codes. They are listed with the routes that use them.
 
 ---
 
+### A.9 Test mode: no payments yet
+
+Until payments go live, the platform runs in test mode. One switch, `payments.enabled`, is stored in the platform config (route 229) and is `false` for now. While it is `false`:
+
+| Area | Behaviour in test mode |
+|---|---|
+| Guest booking (Phase 4 route 145 and L.1, `paymentMode: payNow`) | As today: one click, no provider. Paid tickets are recorded as paid, with `paymentStatus: paid`, `paymentMethod: "test"` and the ticket price as the amount. No guest service fee is added (`serviceFee` = 0). |
+| Revenue figures (dashboard 343, analytics 345, event overview 77, booking lists 90/91) | Count these test bookings at their ticket price, so the screens show real-looking numbers. Responses don't change shape. |
+| Refunds (route 313, and decline 312, ban 328, event cancel 270, which call it) | Run as specified, but with `method: "none"`: tickets are voided, seats go back to stock, the booking becomes `refunded` or `cancelled`, and the RefundRecord is `succeeded` at once. No provider call, no ledger line, no commission. The guest notification says the booking was cancelled; it says nothing about money. |
+| Manual booking (route 311) | `paymentMode` ∈ `free`, `payAtVenue` only. `paymentLink` returns `422 payments_disabled`. |
+| Publishing paid events (§ G.8, check 3) | Skipped: `422 payouts_not_set_up` is never returned. |
+| Pay at venue and the door (routes 184, 319, 320) | Work as specified: cash and the venue's own card terminal are recorded by staff, no provider involved. GoSwing Tap to Pay (Stripe Terminal) is not available. |
+| Finance, payouts, commission (§ P), refund requests and disputes | Not built. The workspace hides these screens or shows "Coming soon". Attention counts for refund requests, disputes and commission are omitted (§ O.2). The dashboard's `nextPayout` is `null`. |
+| Verification (§ E) | Built. Only the DAC7 tax fields (`tin`, `dateOfBirth`) are optional until payments start: they are needed only to report partner income. |
+| Exports | `transactions`, `statement` and `tax_report` are not available (`422 unknown_export_kind`). |
+
+When payments start, GoSwing turns `payments.enabled` on. Test bookings stay in the history as `paymentMethod: "test"`, and finance figures (§ P) count only real payments.
+
 ## B. Decisions needed from GoSwing (read first)
 
 The design leaves some choices open, or contradicts itself. This spec is written with the **recommended** option of each one, so the backend can start now. A different answer changes only the routes named in the row.
 
 ### B.1 Decisions that shape the build
+
+Because payments are not live (§ A.9), **B1–B3, B9–B11, B15 and B16 can wait** until payments start. The others are needed now.
 
 These are for the product owner. Please answer them before OPTIDEEP starts the sections they touch.
 
@@ -763,6 +788,7 @@ Business values shown on several pages (event page service fee, help, partner pa
   "privacy": { "guestDataRetentionMonths": 24, "kybDocumentRetentionMonths": 60 },
   "support": { "guestResponseBusinessDays": 2, "partnerResponseHours": 24 },
   "verification": { "reviewBusinessDays": 2 },
+  "payments": { "enabled": false },
   "legal": {
     "partnerAgreement": { "version": "1.0", "effectiveAt": "2026-12-01T00:00:00.000Z" },
     "privacy": { "version": "1.0", "effectiveAt": "2026-12-01T00:00:00.000Z" },
@@ -1360,8 +1386,8 @@ Remove an uploaded document before submitting. **Access:** owner, admin. Not gat
 | `registrationNumber` | required for `professional`. FR: SIRET, 14 digits + Luhn check. MA: ICE, 15 digits. Other countries: 5..30 chars |
 | `legalAddress` | required, `line1`, `postalCode`, `city`, `countryCode` (ISO 3166-1) |
 | `vatNumber` | optional; EU format check (`FR` + 11 chars for France) |
-| `tin` | DAC7 tax identification number. Required for `individual` (FR: 13 digits). For `professional` in FR, defaults to the SIREN (first 9 digits of the SIRET) when empty. MA and others: [TIN FORMAT TO CONFIRM WITH ACCOUNTANT] |
-| `dateOfBirth` | required for `individual`, ISO date, age ≥ 18; must be `null` for `professional` |
+| `tin` | DAC7 tax identification number. Optional in test mode (§ A.9); once payments are live, required for `individual` (FR: 13 digits). For `professional` in FR, defaults to the SIREN (first 9 digits of the SIRET) when empty. MA and others: [TIN FORMAT TO CONFIRM WITH ACCOUNTANT] |
+| `dateOfBirth` | optional in test mode (§ A.9); once payments are live, required for `individual`. ISO date, age ≥ 18; must be `null` for `professional` |
 | `certified` | required, must be `true` ("I certify the information and documents are accurate and that I can represent…") |
 
 **Response 200:** `LegalInfo` shape (server stamps `certifiedAt`, `certifiedBy`).
@@ -1485,7 +1511,7 @@ The API is the source of truth; the web locks (§ D.9) only mirror it. `details`
 | Event create / publish | 78 (create), 79 (status → `published` or `scheduled`) | **refused** |
 | Events, bookings, attendees, check-in, door, guests, reviews, music, analytics, finance reports, commission, exports | 75–77, 80, 86–108, 114, 176–185, 215–216 and the equivalent new routes of other sections | lists return empty; writes **refused** |
 | Public visibility | 1–6, 28–33, 116–132, 136, 220–223 | partner, its venues and events are **not returned** (lists skip them, details `404`) |
-| Paid ticket sales | 145, 148, L.1 on the partner's events | refused while not verified (`403 partner_not_verified`) or while `payoutStatus ≠ active` (`422 payouts_not_set_up`, § P) |
+| Paid ticket sales | 145, 148, L.1 on the partner's events | refused while not verified (`403 partner_not_verified`). Once payments are live, also refused while `payoutStatus ≠ active` (`422 payouts_not_set_up`, § P) |
 
 ---
 
@@ -2226,7 +2252,7 @@ The form's "Status" control maps to `publish` + `publishAt`:
 **Checks before `scheduled` or `published`**, in this order. They also run again in the publish job:
 1. Partner verified, else `403 partner_not_verified`.
 2. Ready to publish, else `422 not_ready_to_publish` with `details.missing[]` ⊂ `title, startsAt, endsAt, place, heroImageUrl, ticketTiers`. That means a title, a future `startsAt`, an `endsAt`, a place (`venueId` or the off-platform fields), a cover, and at least one tier, all valid.
-3. Payouts. Any tier with `priceCents > 0` needs the partner's payout account to be active (§ P), else **`422 payouts_not_set_up`** with `details: { paidTierIds: [...], payoutStatus: "not_set_up" | "pending" | "restricted" }`. Drafts with paid tiers can always be saved. Free and guest-list events are never blocked.
+3. Payouts (**only when `payments.enabled` is true**; skipped in test mode, § A.9). Any tier with `priceCents > 0` needs the partner's payout account to be active (§ P), else **`422 payouts_not_set_up`** with `details: { paidTierIds: [...], payoutStatus: "not_set_up" | "pending" | "restricted" }`. Drafts with paid tiers can always be saved. Free and guest-list events are never blocked.
 
 **Effects when the event becomes public.** That is the first moment it is `published`, its venue is `not_needed` or `approved`, and `visibility = public`:
 - If `notifyFollowers` is true and `followersNotifiedAt` is null, the server sends one push to the organizer's followers and to the venue's new-event alert subscribers (routes 213–214). Then it sets `followersNotifiedAt`. **Notifies:** `event.published_to_followers`. The push is never sent twice: unpublish and republish does not resend it.
@@ -2411,7 +2437,7 @@ Numbers for the red cancel modal ("121 guests will be refunded · €2 420 refun
 6. Guests get a push and an email with `message` (**Notifies:** `event.cancelled` to ticket holders; `event.cancelled_at_venue` to the hosting venue partner).
 
 **Notes:**
-- Stripe is not live: until it is, online refunds are created as pending refund records in § P, and the response still counts them.
+- Test mode (§ A.9): the refunds are status changes only (`method: "none"`, `succeeded` at once). `refundsCreated` and `refundAmountCents` still count them, so the partner sees what was cancelled.
 - Errors:
   - `409 event_cancelled` (already done; with the same `Idempotency-Key` → 200 with the first result);
   - `409 event_completed`;
@@ -3499,6 +3525,8 @@ Add to the Phase 3 / Phase 4 detail:
 - Booking `createdBy = staff`, `channel = staff`, `source = staff`. Guest profile (§ L) matched or created by email/phone.
 - Refuses a banned guest: 403 `guest_banned` (§ L.6).
 
+**Test mode (§ A.9):** `paymentLink` returns `422 payments_disabled`; `paymentLinkUrl` is always `null`.
+
 **Response 201:** the § J.3 detail, plus `paymentLinkUrl` (string | null).
 
 **Notifies:** `booking.created` (partner feed, not for comps); guest email `guest.tickets_issued` or `guest.payment_link` when `sendTicketEmail`.
@@ -3563,6 +3591,7 @@ Refund modal of the booking detail (full or partial), also used by the Finance r
 - Booking `status` becomes `refunded` when no valid ticket is left. Ledger: a `refund` line (Shape LedgerLine, § P) per refund; commission on refunded online sales is reversed; provider processing fee is not returned by the provider and stays as a fee line (decision in § B).
 - With separate charges and transfers (§ P.0) a refund after the transfer to the partner reverses that much of the transfer; if the partner balance is short the amount becomes "owed" and is netted (§ P.15).
 - An open refund request on the booking is closed as `approved` by this call.
+- **Test mode (§ A.9):** every refund uses `method: "none"`, is `succeeded` at once and writes no ledger line; tickets are voided as above.
 - Provider refunds are async: `status: pending` until webhook `charge.refunded` / `refund.updated` (route 150) → `succeeded | failed`. Failed → notification `refund.failed` to the partner.
 
 **Response 201:** `RefundRecord` + the updated `displayStatus`.
@@ -4406,6 +4435,8 @@ Every `Notifies:` in this part is one row below. Partner events create in-app it
 
 ## P. Finance, payouts and commission
 
+> **Not built now.** Payments are not live (§ A.9). This section is the design for when GoSwing starts payments; OPTIDEEP should not build it in this phase.
+
 Screens: Finance (`finance`, S_WsPayments), Payment & payout methods (`payMethods`, S_WsPayMethods), Payout setup (`payoutSetup`, S_WsPayoutSetup), Commission & statements (`commission`, S_WsCommission). Door reconciliation shares data with § K.
 **Access for the whole section:** owner, admin ("Only Admins and Owners see this page"). Members never see finance.
 **Gated (§ A.4):** yes (403 `partner_not_verified`) for every route except the payout setup routes 354–358, which pending partners use ("Before paid tickets").
@@ -4987,6 +5018,8 @@ Please create the following on staging:
 
 ## R. Business values still missing (placeholders)
 
+The fee, payout, commission and VAT values below are needed only when payments start (§ A.9); the others are needed now.
+
 The design leaves these as placeholders. The backend stores most of them in the platform config (route 229) or the fee plan (§ P.0), so they can change without a release. **GoSwing must provide the values.**
 
 | Placeholder in the design | Meaning | Where the backend keeps it | Used on |
@@ -5241,14 +5274,14 @@ We build the new website screen by screen as soon as its routes are live, and th
   - 265, 268, 269, 270.
 - **§ H:** 275–280.
 - **§ I:** EXT 66 / 67, 81–84, 86, 87.
-- **§ J:** EXT 90 / 91, plus 310–315.
+- **§ J:** EXT 90 / 91, plus 310–315 (311 and 313 in test mode, § A.9).
 - **§ K:** EXT 94, 182, 184, 185, plus 316, 317, 319, 320.
 - **§ L:** 322–330, and the retention job.
 - **§ M:** EXT 102, plus 331–333.
 - **§ O:** 343 (dashboard), 344 (attention), 346–348 (notifications, search), and the O.9 catalog.
 - **§ O.4:** booking `source` / `channel` on 145 / L.1. It is cheap now and needed for analytics later.
 
-### Step 4 — Payments (when Stripe goes live)
+### Step 4 — Payments (not now: only when GoSwing starts payments, § A.9)
 
 - **§ P:** 349 and 351–374, EXT 96–101, EXT 150 (Connect webhooks), the § P.6 gate, the transfer / statement / debit jobs, and the exports `transactions`, `statement`, `tax_report`.
 - **Prerequisite:** decisions B1–B3, B10, B11, B15–B17.
