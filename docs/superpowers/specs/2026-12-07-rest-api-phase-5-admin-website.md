@@ -1,7 +1,7 @@
 # GoSwing — REST API Phase 5 Route Specs (Admin Website & Public Site Redesign)
 
-**Date:** 2026-12-07
-**Status:** Draft — ready to hand to OPTIDEEP
+**Date:** 2026-12-07, updated 2026-12-08
+**Status:** Ready for OPTIDEEP. The website is built against this spec (§ V).
 **Apps:** `goswing-admin` (the new website: public site, partner pages, partner sign-up and onboarding, partner workspace). The mobile app is touched only where noted.
 **Complements:** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59), `rest-api-phase-3-admin-routes.md` (routes 60–127), `2026-11-27-rest-api-phase-4-redesign-routes.md` (routes 128–214), and the Phase 4 follow-up of 2026-12-05.
 
@@ -48,6 +48,11 @@ Each area has its own block of numbers, so gaps between areas are intentional:
 | 265–309 | § G–I |
 | 310–379 | § J–P |
 
+> **Start here (2026-12-08).**
+> 1. **Please generate the website API key** (`X-Api-Key`) and send it to us privately: § V.1.
+> 2. The new website is already built against this spec. None of the new routes is live yet, so each one you ship lights up a screen straight away: § V.2 and the order in § T.
+> 3. Two rules the website relies on: errors are always JSON (§ V.3), and new literal paths must not be caught by older `:id` routes (§ V.4).
+
 ---
 
 ## Contents
@@ -73,6 +78,7 @@ Each area has its own block of numbers, so gaps between areas are intentional:
 - S. Account, settings and help
 - T. Implementation order
 - U. Route index
+- V. Website status and handover (2026-12-08)
 
 ---
 
@@ -387,7 +393,7 @@ Why this option and not "extend `/v1/public/*`":
 | 158 | GET `/v1/events/:idOrSlug/reviews` | (event reviews, available) | none (already anonymous) |
 | 162 | GET `/v1/events/:idOrSlug/vote-list` | song vote block on the event page | none (already anonymous; `404` when no list is open) |
 
-`/v1/public/*` routes 116–125 are not used by the new site. Keep them unchanged until the current admin site is retired.
+Until § C.1 is live, the new site falls back to the `/v1/public/*` routes 116–118 and 120–125 (§ V.1). Keep them unchanged until we confirm the switch, then until the current admin site is retired.
 
 ### C.2 Slugs for events, venues and organizers
 
@@ -5246,7 +5252,7 @@ The events produced by §§ C–S (sales leads, support requests, DSA reports, p
 
 ## T. Implementation order
 
-We build the new website screen by screen as soon as its routes are live, and the current admin site keeps working until the switch. Please ship in this order. Each step is usable on its own.
+The new website is already built (§ V.2). Each route lights up its screen as soon as it is live, and the current admin site keeps working until the switch. Please ship in this order. Each step is usable on its own.
 
 ### Step 1 — Foundations (blocks everything)
 
@@ -5256,7 +5262,7 @@ We build the new website screen by screen as soon as its routes are live, and th
   - `X-Organizer-Id` (A.2), the role model and its migration (A.3, § F.1, § F.6);
   - the error codes (A.8);
   - exports 215–216.
-- **§ C.1:** anonymous reads with `X-Api-Key` on the listed app routes.
+- **§ C.1:** anonymous reads with `X-Api-Key` on the listed app routes, and **the website key itself** (§ V.1).
 - **§ C.2:** slugs, plus route 220.
 
 ### Step 2 — Public site and partner sign-up
@@ -5454,3 +5460,65 @@ We build the new website screen by screen as soon as its routes are live, and th
 | 374 | GET `/v1/admin/finance/commission/lines` | P |
 | 375 | POST `/v1/admin/finance/commission/lines/:id/dispute` | P |
 | 376 | POST `/v1/events/:id/presence` (guest app, consented presence signal) | P |
+
+---
+
+## V. Website status and handover (2026-12-08)
+
+### V.1 Action needed: generate the website API key
+
+The new website's server reads the anonymous routes of § C.1 with a server-to-server key. **Please generate it.** It is the first item of step 1 (§ T).
+
+| Item | What we need |
+|---|---|
+| Header | `X-Api-Key: <key>`, as already allowed for `/v1/public/*` (Phase 3 § A.1). |
+| Format | At least 32 random bytes, URL-safe (for example 43 characters of base64url). |
+| Environments | One key per environment you run: production, and staging if staging has its own API. Tell us which base URL each key is for. |
+| Accepted on | The anonymous reads of § C.1 (routes 1, 2, 3, 5, 6, 28, 29, 31–33, 126–132, 136, 157, 158, 162), the `/v1/public/*` routes (116–127, 220–222, 224–229, 238), route 223, and route 246. With the key and no JWT, these answer in anonymous mode (§ C.1 rules: "nobody" user fields, published and verified content only). |
+| Refused on | Everything else: `/v1/admin/*`, `/v1/me/*`, and every write except the public forms 224–228. The key never acts as a user. |
+| Visitor IP | Our server sends `X-Client-Ip` on the public forms (224–228). Trust it only together with a valid key. Reads are cached by our server for 60 s, so on reads only the per-key limit is meaningful. |
+| Rotation | Accept two active keys at once, so we can rotate without downtime. Revoked or unknown key → `401 invalid_api_key`. |
+| Delivery | Send the key privately to Mehdi (a password-manager share or a one-time secret link). **Never** in an email body, a ticket, a chat or this document. We store it as a sensitive variable on Vercel (`GOOSWING_API_KEY`); it never reaches a browser. |
+
+Until the key and § C.1 are live, the website uses the `/v1/public/*` routes 116–118 and 120–125 instead. **Keep them unchanged** until we tell you the website has switched. When § C.1 ships, the website switches by itself: no website release is needed.
+
+### V.2 The website is built against this spec
+
+The new website (repository `goswing-admin`, branch `claude/peaceful-newton-eqpjlg`) is built: public site, partner pages, sign-up and onboarding, and every workspace screen of this spec (Community, Inbox, Line-up and Marketing excluded; finance shown as "Coming soon" per § A.9). It is not in production yet.
+
+- **Paths checked automatically.** The website calls 168 distinct API paths. Every one of them is a path defined in this spec or in Phases 2–4. Please keep the paths and shapes exactly as written; if one must change, tell us first.
+- **Live check (2026-12-08).** None of the 57 new `GET` routes of § U is deployed yet (all answer an HTML 404). The website shows those blocks as "not available yet" for now; each one lights up as soon as its route ships, without a website release.
+- **Test mode.** The website follows § A.9: no payment, payout or commission screen, cancellations without money wording, manual bookings free or pay-at-venue only.
+
+### V.3 How the website tells "not deployed" from a real error
+
+The website decides from the response alone, so these rules matter:
+
+| Response | The website reads it as |
+|---|---|
+| HTML (or empty) `404`, `405` or `501` | The route is **not deployed**: the block is hidden or shows "not available yet". |
+| JSON `{ "error": { "code", "message", "details" } }` with `404` | The resource does not exist (a real "not found"). |
+| JSON `403` (`forbidden_permission`, `partner_not_verified`, `not_a_member`…) | No access: the action is hidden or the page says why. |
+| Any other JSON error | Shown as an error with its `code`. |
+
+So once a route is deployed, **every error it returns must be JSON** in the Phase 2 error shape, never an HTML page, including `404` for a missing id and errors raised by Odoo itself.
+
+### V.4 Path collisions to avoid
+
+Some new literal paths sit next to older routes with a parameter. Today they are caught by the older route, for example `GET /v1/admin/orders/summary` answers `401` from route 91 (`/v1/admin/orders/:id`) instead of `404`. Register the literal path **before** the parameter route, or match the parameter as a UUID only:
+
+| New route | Caught today by |
+|---|---|
+| 310 `GET /v1/admin/orders/summary` | route 91 `GET /v1/admin/orders/:id` |
+| 243 `GET /v1/admin/team/invitations`, 242 `POST …/team/invitations`, 244 / 245 | routes 112 / 113 `…/team/:memberId` |
+| 251 `GET /v1/admin/team/artists`, 250 `POST /v1/admin/team/transfer-ownership` | routes 112 / 113 `…/team/:memberId` |
+
+Please check the same thing for every new path under an existing `:id` segment (events, venues, bookings, guests, reviews).
+
+### V.5 What helps us most, in order
+
+1. The API key (V.1) and § C.1 anonymous mode: the public pages get photos, ratings, opening hours and follower counts.
+2. § Q bugs and route 60 with `activePartner`, `membership` and `capabilities` (§ D.3): the workspace then knows roles and verification for real instead of falling back.
+3. Then § T steps 2 and 3 in order.
+
+After each delivery, a short note with the route numbers that went live is enough: we check them against the website the same day.

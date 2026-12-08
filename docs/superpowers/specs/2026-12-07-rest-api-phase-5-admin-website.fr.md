@@ -1,7 +1,7 @@
 # GoSwing — Spécifications des routes REST API, Phase 5 (refonte du site admin et du site public)
 
-**Date :** 2026-12-07
-**Statut :** Brouillon — prêt à transmettre à OPTIDEEP
+**Date :** 2026-12-07, mise à jour le 2026-12-08
+**Statut :** Prêt pour OPTIDEEP. Le site web est construit sur cette spécification (§ V).
 **Applications :** `goswing-admin` (le nouveau site web : site public, pages partenaires, inscription et intégration des partenaires, espace de travail partenaire). L'application mobile n'est touchée que là où c'est indiqué.
 **Complète :** `2026-05-21-rest-api-phase-2-routes.md` (routes 1–59), `rest-api-phase-3-admin-routes.md` (routes 60–127), `2026-11-27-rest-api-phase-4-redesign-routes.md` (routes 128–214) et l'avenant à la Phase 4 du 2026-12-05.
 **Version anglaise :** `2026-12-07-rest-api-phase-5-admin-website.md` (fait foi en cas d'écart)
@@ -49,6 +49,11 @@ Chaque domaine a son propre bloc de numéros, donc les trous entre domaines sont
 | 265–309 | § G–I |
 | 310–379 | § J–P |
 
+> **À lire en premier (2026-12-08).**
+> 1. **Merci de générer la clé API du site web** (`X-Api-Key`) et de nous l'envoyer en privé : § V.1.
+> 2. Le nouveau site est déjà construit sur cette spécification. Aucune nouvelle route n'est encore en ligne, donc chaque route livrée active un écran immédiatement : § V.2 et l'ordre du § T.
+> 3. Deux règles dont le site dépend : les erreurs sont toujours en JSON (§ V.3), et les nouveaux chemins littéraux ne doivent pas être captés par d'anciennes routes `:id` (§ V.4).
+
 ---
 
 ## Sommaire
@@ -74,6 +79,7 @@ Chaque domaine a son propre bloc de numéros, donc les trous entre domaines sont
 - S. Compte, réglages et aide
 - T. Ordre de mise en œuvre
 - U. Index des routes
+- V. État du site web et passation (2026-12-08)
 
 ---
 
@@ -388,7 +394,7 @@ Pourquoi cette option et pas « étendre `/v1/public/*` » :
 | 158 | GET `/v1/events/:idOrSlug/reviews` | (avis de l'événement, disponible) | aucun (déjà anonyme) |
 | 162 | GET `/v1/events/:idOrSlug/vote-list` | bloc de vote de morceaux sur la page événement | aucun (déjà anonyme ; `404` quand aucune liste n'est ouverte) |
 
-Les routes `/v1/public/*` 116–125 ne sont pas utilisées par le nouveau site. Les garder inchangées jusqu'au retrait du site admin actuel.
+Tant que le § C.1 n'est pas en ligne, le nouveau site se rabat sur les routes `/v1/public/*` 116–118 et 120–125 (§ V.1). Les garder inchangées jusqu'à ce que nous confirmions la bascule, puis jusqu'au retrait du site admin actuel.
 
 ### C.2 Slugs des événements, lieux et organisateurs
 
@@ -5246,7 +5252,7 @@ Les événements produits par les §§ C–S (prospects commerciaux, demandes de
 
 ## T. Ordre de mise en œuvre
 
-Nous construisons le nouveau site écran par écran dès que ses routes sont en ligne, et l'actuel site d'administration continue de fonctionner jusqu'à la bascule. Merci de livrer dans cet ordre. Chaque étape est utilisable seule.
+Le nouveau site est déjà construit (§ V.2). Chaque route active son écran dès qu'elle est en ligne, et l'actuel site d'administration continue de fonctionner jusqu'à la bascule. Merci de livrer dans cet ordre. Chaque étape est utilisable seule.
 
 ### Étape 1 — Fondations (bloque tout)
 
@@ -5256,7 +5262,7 @@ Nous construisons le nouveau site écran par écran dès que ses routes sont en 
   - `X-Organizer-Id` (A.2), le modèle de rôles et sa migration (A.3, § F.1, § F.6) ;
   - les codes d'erreur (A.8) ;
   - exports 215–216.
-- **§ C.1 :** lectures anonymes avec `X-Api-Key` sur les routes de l'application listées.
+- **§ C.1 :** lectures anonymes avec `X-Api-Key` sur les routes de l'application listées, et **la clé du site elle-même** (§ V.1).
 - **§ C.2 :** slugs, plus la route 220.
 
 ### Étape 2 — Site public et inscription des partenaires
@@ -5454,3 +5460,65 @@ Nous construisons le nouveau site écran par écran dès que ses routes sont en 
 | 374 | GET `/v1/admin/finance/commission/lines` | P |
 | 375 | POST `/v1/admin/finance/commission/lines/:id/dispute` | P |
 | 376 | POST `/v1/events/:id/presence` (application client, signal de présence consenti) | P |
+
+---
+
+## V. État du site web et passation (2026-12-08)
+
+### V.1 Action attendue : générer la clé API du site web
+
+Le serveur du nouveau site lit les routes anonymes du § C.1 avec une clé de serveur à serveur. **Merci de la générer.** C'est le premier point de l'étape 1 (§ T).
+
+| Point | Ce dont nous avons besoin |
+|---|---|
+| En-tête | `X-Api-Key: <clé>`, comme c'est déjà permis pour `/v1/public/*` (Phase 3 § A.1). |
+| Format | Au moins 32 octets aléatoires, compatibles URL (par exemple 43 caractères en base64url). |
+| Environnements | Une clé par environnement que vous faites tourner : production, et staging si le staging a sa propre API. Indiquez-nous l'URL de base de chaque clé. |
+| Acceptée sur | Les lectures anonymes du § C.1 (routes 1, 2, 3, 5, 6, 28, 29, 31–33, 126–132, 136, 157, 158, 162), les routes `/v1/public/*` (116–127, 220–222, 224–229, 238), la route 223 et la route 246. Avec la clé et sans JWT, elles répondent en mode anonyme (règles du § C.1 : champs utilisateur à « personne », contenu publié et vérifié uniquement). |
+| Refusée sur | Tout le reste : `/v1/admin/*`, `/v1/me/*`, et toute écriture sauf les formulaires publics 224–228. La clé n'agit jamais en tant qu'utilisateur. |
+| IP du visiteur | Notre serveur envoie `X-Client-Ip` sur les formulaires publics (224–228). Ne s'y fier qu'avec une clé valide. Les lectures sont mises en cache 60 s par notre serveur : sur les lectures, seule la limite par clé a du sens. |
+| Rotation | Accepter deux clés actives en même temps, pour changer de clé sans coupure. Clé révoquée ou inconnue → `401 invalid_api_key`. |
+| Transmission | Envoyez la clé en privé à Mehdi (partage par gestionnaire de mots de passe ou lien secret à usage unique). **Jamais** dans le corps d'un e-mail, un ticket, un chat ou ce document. Nous la stockons comme variable sensible sur Vercel (`GOOSWING_API_KEY`) ; elle n'arrive jamais dans un navigateur. |
+
+Tant que la clé et le § C.1 ne sont pas en ligne, le site utilise à la place les routes `/v1/public/*` 116–118 et 120–125. **Gardez-les inchangées** jusqu'à ce que nous vous confirmions la bascule. Quand le § C.1 sera livré, le site basculera tout seul : aucune nouvelle version du site n'est nécessaire.
+
+### V.2 Le site web est construit sur cette spécification
+
+Le nouveau site (dépôt `goswing-admin`, branche `claude/peaceful-newton-eqpjlg`) est construit : site public, pages partenaires, inscription et intégration, et tous les écrans de l'espace de travail de cette spécification (hors Communauté, Messagerie, Line-up et Marketing ; les finances s'affichent « Bientôt disponible » selon le § A.9). Il n'est pas encore en production.
+
+- **Chemins vérifiés automatiquement.** Le site appelle 168 chemins d'API distincts. Chacun est un chemin défini dans cette spécification ou dans les Phases 2 à 4. Merci de garder les chemins et les formats exactement comme écrits ; si l'un doit changer, prévenez-nous avant.
+- **Vérification en production (2026-12-08).** Aucune des 57 nouvelles routes `GET` du § U n'est encore déployée (toutes répondent par une page HTML 404). Le site affiche ces blocs « pas encore disponible » pour l'instant ; chacun s'active dès que sa route est livrée, sans nouvelle version du site.
+- **Mode test.** Le site suit le § A.9 : aucun écran de paiement, de versement ou de commission, des annulations sans mention d'argent, des réservations manuelles gratuites ou payables sur place uniquement.
+
+### V.3 Comment le site distingue « non déployé » d'une vraie erreur
+
+Le site décide à partir de la seule réponse, donc ces règles comptent :
+
+| Réponse | Le site la lit comme |
+|---|---|
+| `404`, `405` ou `501` en HTML (ou vide) | La route **n'est pas déployée** : le bloc est masqué ou affiche « pas encore disponible ». |
+| JSON `{ "error": { "code", "message", "details" } }` avec `404` | La ressource n'existe pas (un vrai « introuvable »). |
+| JSON `403` (`forbidden_permission`, `partner_not_verified`, `not_a_member`…) | Pas d'accès : l'action est masquée ou la page explique pourquoi. |
+| Toute autre erreur JSON | Affichée comme une erreur avec son `code`. |
+
+Donc, une fois une route déployée, **toutes ses erreurs doivent être en JSON** au format d'erreur de la Phase 2, jamais une page HTML, y compris le `404` d'un identifiant inexistant et les erreurs levées par Odoo lui-même.
+
+### V.4 Collisions de chemins à éviter
+
+Certains nouveaux chemins littéraux côtoient d'anciennes routes à paramètre. Aujourd'hui, l'ancienne route les capte : par exemple `GET /v1/admin/orders/summary` répond `401` via la route 91 (`/v1/admin/orders/:id`) au lieu de `404`. Enregistrez le chemin littéral **avant** la route à paramètre, ou n'acceptez le paramètre que sous forme d'UUID :
+
+| Nouvelle route | Captée aujourd'hui par |
+|---|---|
+| 310 `GET /v1/admin/orders/summary` | route 91 `GET /v1/admin/orders/:id` |
+| 243 `GET /v1/admin/team/invitations`, 242 `POST …/team/invitations`, 244 / 245 | routes 112 / 113 `…/team/:memberId` |
+| 251 `GET /v1/admin/team/artists`, 250 `POST /v1/admin/team/transfer-ownership` | routes 112 / 113 `…/team/:memberId` |
+
+Merci de vérifier la même chose pour chaque nouveau chemin placé sous un segment `:id` existant (événements, lieux, réservations, clients, avis).
+
+### V.5 Ce qui nous aide le plus, dans l'ordre
+
+1. La clé API (V.1) et le mode anonyme du § C.1 : les pages publiques obtiennent photos, notes, horaires d'ouverture et nombres d'abonnés.
+2. Les bugs du § Q et la route 60 avec `activePartner`, `membership` et `capabilities` (§ D.3) : l'espace de travail connaît alors réellement les rôles et la vérification, au lieu de valeurs de repli.
+3. Puis les étapes 2 et 3 du § T, dans l'ordre.
+
+Après chaque livraison, une courte note avec les numéros des routes mises en ligne suffit : nous les vérifions sur le site le jour même.
