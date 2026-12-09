@@ -1,8 +1,20 @@
 // lib/social/remote.ts — Odoo social routes (Phase 4 spec § Q, routes 186–207).
 //
 // Raw shapes follow the spec; map*() turn them into lib/social/types.
-import { getBoundApiCall } from '@/lib/api/client';
-import type { SocialCounts, SocialHighlight, SocialMedia, SocialPost, SocialStory, StoryOverlay, PostFilter } from './types';
+import { ApiError, getBoundApiCall } from '@/lib/api/client';
+import type {
+  HighlightPatch,
+  PostFilter,
+  ReportReason,
+  SocialCounts,
+  SocialHighlight,
+  SocialMedia,
+  SocialPost,
+  SocialStory,
+  SocialUser,
+  SocialUserPage,
+  StoryOverlay,
+} from './types';
 
 export type RemoteMedia = Readonly<{
   id: string;
@@ -33,9 +45,22 @@ export type RemoteStory = Readonly<{
   overlays?: ReadonlyArray<RemoteOverlay>;
   createdAt: string;
   expiresAt: string;
+  viewCount?: number | null;
 }>;
 
 type RemoteHighlight = Readonly<{ id: string; title: string; cover?: RemoteMedia | null; storyIds?: ReadonlyArray<string> }>;
+
+/** Spec PublicUser, plus `isFollowing` (191 / 192) or `viewedAt` (201). */
+type RemotePublicUser = Readonly<{
+  id: string;
+  username?: string | null;
+  displayName?: string | null;
+  avatarUrl?: string | null;
+  hasActiveStory?: boolean;
+  isFollowing?: boolean;
+  viewedAt?: string | null;
+}>;
+type RemoteUserPage = Readonly<{ items?: RemotePublicUser[]; nextCursor?: string | null }>;
 
 export type RemoteProfile = Readonly<{
   id: string;
@@ -46,6 +71,17 @@ export type RemoteProfile = Readonly<{
 
 const call = () => getBoundApiCall();
 const enc = encodeURIComponent;
+
+/**
+ * The route itself is not deployed (as opposed to "no such post / user"):
+ * Odoo answers an HTML 404 without the API's JSON `not_found` code, or 405 /
+ * 501.
+ */
+export function isRouteMissing(e: unknown): boolean {
+  if (!(e instanceof ApiError)) return false;
+  if (e.status === 405 || e.status === 501) return true;
+  return e.status === 404 && e.code !== 'not_found';
+}
 
 export function mapMedia(m: RemoteMedia): SocialMedia {
   return {
@@ -88,7 +124,28 @@ export function mapRemoteStory(s: RemoteStory): SocialStory {
     overlays: (s.overlays ?? []).map(mapOverlay).filter((o): o is StoryOverlay => o != null),
     createdAt: s.createdAt,
     expiresAt: s.expiresAt,
+    viewCount: typeof s.viewCount === 'number' ? s.viewCount : null,
   };
+}
+
+function mapHighlight(h: RemoteHighlight, fallbackStoryIds: ReadonlyArray<string> = []): SocialHighlight {
+  return { id: String(h.id), title: h.title, coverUrl: h.cover ? (h.cover.thumbnailUrl ?? h.cover.url) : null, storyIds: h.storyIds ?? fallbackStoryIds };
+}
+
+function mapPublicUser(u: RemotePublicUser): SocialUser {
+  return {
+    id: String(u.id),
+    username: u.username ?? null,
+    displayName: u.displayName ?? null,
+    avatarUrl: u.avatarUrl ?? null,
+    hasActiveStory: u.hasActiveStory === true,
+    ...(typeof u.isFollowing === 'boolean' ? { isFollowing: u.isFollowing } : null),
+    ...(u.viewedAt !== undefined ? { viewedAt: u.viewedAt } : null),
+  };
+}
+
+function mapUserPage(page: RemoteUserPage): SocialUserPage {
+  return { items: (page.items ?? []).map(mapPublicUser), nextCursor: page.nextCursor ?? null };
 }
 
 // 187
@@ -100,6 +157,19 @@ export function getProfile(idOrUsername = 'me'): Promise<RemoteProfile> {
 export async function listPosts(userId: string, type: PostFilter = 'all'): Promise<ReadonlyArray<SocialPost>> {
   const page = await call()<{ items?: RemotePost[] }>(`/v1/users/${enc(userId)}/posts`, { query: { type, limit: 60 } });
   return (page.items ?? []).map(mapRemotePost);
+}
+
+// 191 / 192
+export async function listFollows(
+  userId: string,
+  which: 'followers' | 'following',
+  opts: Readonly<{ cursor?: string | null; q?: string | null; signal?: AbortSignal }> = {},
+): Promise<SocialUserPage> {
+  const page = await call()<RemoteUserPage>(`/v1/users/${enc(userId)}/${which}`, {
+    query: { cursor: opts.cursor || undefined, q: opts.q?.trim() || undefined },
+    signal: opts.signal,
+  });
+  return mapUserPage(page);
 }
 
 // 186
@@ -119,6 +189,26 @@ export async function createPost(body: Readonly<{ mediaIds: ReadonlyArray<string
     body: { mediaIds: body.mediaIds, caption: body.caption, location: body.locationName ? { name: body.locationName } : null },
   });
   return mapRemotePost(p);
+}
+
+// 195 — author only. Only the caption is edited from the app.
+export async function updatePostCaption(id: string, caption: string | null): Promise<SocialPost> {
+  const p = await call()<RemotePost>(`/v1/posts/${enc(id)}`, { method: 'PATCH', body: { caption } });
+  return mapRemotePost(p);
+}
+
+// 197 → 202
+export async function reportPost(id: string, reason: ReportReason, note: string | null): Promise<void> {
+  try {
+    await call()<unknown>(`/v1/posts/${enc(id)}/report`, { method: 'POST', body: note ? { reason, note } : { reason } });
+  } catch (e: unknown) {
+    // 202 may come with an empty body, which the client cannot parse as JSON:
+    // the report was accepted all the same.
+    if (e instanceof SyntaxError) return;
+    // Already reported by this user: nothing more to do.
+    if (e instanceof ApiError && e.status === 409) return;
+    throw e;
+  }
 }
 
 // 196
@@ -157,10 +247,16 @@ export function markStoryViewed(id: string): Promise<void> {
   return call()<void>(`/v1/stories/${enc(id)}/views`, { method: 'POST' });
 }
 
+// 201 — author only.
+export async function listStoryViewers(storyId: string, opts: Readonly<{ cursor?: string | null; signal?: AbortSignal }> = {}): Promise<SocialUserPage> {
+  const page = await call()<RemoteUserPage>(`/v1/stories/${enc(storyId)}/viewers`, { query: { cursor: opts.cursor || undefined }, signal: opts.signal });
+  return mapUserPage(page);
+}
+
 // 203
 export async function listHighlights(userId: string): Promise<ReadonlyArray<SocialHighlight>> {
   const page = await call()<{ items?: RemoteHighlight[] }>(`/v1/users/${enc(userId)}/highlights`);
-  return (page.items ?? []).map((h) => ({ id: String(h.id), title: h.title, coverUrl: h.cover ? (h.cover.thumbnailUrl ?? h.cover.url) : null, storyIds: h.storyIds ?? [] }));
+  return (page.items ?? []).map((h) => mapHighlight(h));
 }
 
 // 204
@@ -172,7 +268,17 @@ export async function getHighlightStories(id: string): Promise<ReadonlyArray<Soc
 // 205
 export async function createHighlight(body: Readonly<{ title: string; storyIds: ReadonlyArray<string> }>): Promise<SocialHighlight> {
   const h = await call()<RemoteHighlight>('/v1/highlights', { method: 'POST', body: { title: body.title, storyIds: body.storyIds } });
-  return { id: String(h.id), title: h.title, coverUrl: h.cover ? (h.cover.thumbnailUrl ?? h.cover.url) : null, storyIds: h.storyIds ?? body.storyIds };
+  return mapHighlight(h, body.storyIds);
+}
+
+// 206 — only the fields that changed are sent.
+export async function updateHighlight(id: string, patch: HighlightPatch): Promise<SocialHighlight> {
+  const body: Record<string, unknown> = {};
+  if (patch.title !== undefined) body.title = patch.title;
+  if (patch.addStoryIds?.length) body.addStoryIds = patch.addStoryIds;
+  if (patch.removeStoryIds?.length) body.removeStoryIds = patch.removeStoryIds;
+  const h = await call()<RemoteHighlight>(`/v1/highlights/${enc(id)}`, { method: 'PATCH', body });
+  return mapHighlight(h);
 }
 
 // 207

@@ -2,18 +2,21 @@
 //
 // Progress bars on top, tap the right of the screen for the next story and
 // the left for the previous one, hold to pause. Photos show for 5 s, videos
-// for their own length (at most 15 s). The owner can delete a story.
+// for their own length (at most 15 s). The owner can delete a story and,
+// with the social API, see who viewed it ("Seen by N", route 201).
 import React, { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import { ActionSheetIOS, Alert, Animated, Easing, Image, Modal, Platform, Pressable, StatusBar, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useTranslation } from 'react-i18next';
-import { MoreHorizontal, X } from 'lucide-react-native';
+import { Eye, MoreHorizontal, X } from 'lucide-react-native';
 
 import Cover from '@/components/gs/Cover';
 import { initials, timeAgo } from '@/lib/social/format';
 import { MAX_STORY_VIDEO_SEC, STORY_PHOTO_SEC, type SocialStory } from '@/lib/social/types';
+import * as remote from '@/lib/social/remote';
 import { StoryStickers } from './StoryStickers';
+import UserListSheet from './UserListSheet';
 
 export type StoryViewerProps = Readonly<{
   visible: boolean;
@@ -24,9 +27,11 @@ export type StoryViewerProps = Readonly<{
   /** Owner only. */
   onDelete?: (story: SocialStory) => Promise<void>;
   onSeen?: (story: SocialStory) => void;
+  /** Owner only, API mode: "Seen by N" opens the viewers list. */
+  showViewers?: boolean;
 }>;
 
-export default function StoryViewer({ visible, stories, author, title, onClose, onDelete, onSeen }: StoryViewerProps): ReactElement {
+export default function StoryViewer({ visible, stories, author, title, onClose, onDelete, onSeen, showViewers = false }: StoryViewerProps): ReactElement {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -45,6 +50,7 @@ export default function StoryViewer({ visible, stories, author, title, onClose, 
   });
 
   const story = stories[index];
+  const [viewersOf, setViewersOf] = useState<SocialStory | null>(null);
   const durationMs = story ? (story.media.type === 'video' ? Math.min(MAX_STORY_VIDEO_SEC, story.media.durationSec || MAX_STORY_VIDEO_SEC) : STORY_PHOTO_SEC) * 1000 : 0;
 
   useEffect(() => {
@@ -96,6 +102,7 @@ export default function StoryViewer({ visible, stories, author, title, onClose, 
     if (!visible) {
       progress.stopAnimation();
       player.pause();
+      setViewersOf(null);
     }
   }, [visible, player, progress]);
 
@@ -110,6 +117,16 @@ export default function StoryViewer({ visible, stories, author, title, onClose, 
     const v = progressAt.current;
     if (story?.media.type === 'video') player.play();
     run(v);
+  };
+
+  const openViewers = (): void => {
+    if (!story) return;
+    pause();
+    setViewersOf(story);
+  };
+  const closeViewers = (): void => {
+    setViewersOf(null);
+    resume();
   };
 
   const confirmDelete = (): void => {
@@ -194,11 +211,50 @@ export default function StoryViewer({ visible, stories, author, title, onClose, 
                 </Pressable>
               </View>
             </View>
+
+            {showViewers ? (
+              <Pressable
+                onPress={openViewers}
+                accessibilityRole="button"
+                accessibilityLabel={story.viewCount != null ? t('social.story.seenBy', { count: story.viewCount }) : t('social.story.viewers')}
+                hitSlop={8}
+                style={{
+                  position: 'absolute',
+                  left: 16,
+                  bottom: insets.bottom + 16,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderRadius: 999,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  backgroundColor: 'rgba(0,0,0,0.45)',
+                }}
+              >
+                <Eye size={18} color="#fff" />
+                <Text style={{ marginLeft: 6, color: '#fff', fontSize: 14, fontWeight: '700' }}>
+                  {story.viewCount != null ? t('social.story.seenBy', { count: story.viewCount }) : t('social.story.viewers')}
+                </Text>
+              </Pressable>
+            ) : null}
           </>
         ) : (
           <Cover toneKey="story-empty" style={{ flex: 1 }} />
         )}
       </View>
+
+      {/* Inside this modal so it shows above the story. */}
+      {showViewers ? (
+        <UserListSheet
+          visible={viewersOf != null}
+          onClose={closeViewers}
+          title={t('social.story.viewers')}
+          load={(cursor) => (viewersOf ? remote.listStoryViewers(viewersOf.id, { cursor }) : Promise.resolve({ items: [], nextCursor: null }))}
+          reloadKey={viewersOf?.id}
+          emptyText={t('social.story.noViewers')}
+          unavailableText={t('social.story.viewersUnavailable')}
+          meta={(u) => (u.viewedAt ? timeAgo(u.viewedAt, t, i18n.language) : null)}
+        />
+      ) : null}
     </Modal>
   );
 }

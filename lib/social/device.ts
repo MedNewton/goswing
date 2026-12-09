@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as FS from 'expo-file-system/legacy';
 import * as VideoThumbnails from 'expo-video-thumbnails';
 
-import { STORY_HOURS, type SocialHighlight, type SocialMedia, type SocialPost, type SocialStory, type StoryOverlay } from './types';
+import { MAX_CAPTION, MAX_HIGHLIGHT_TITLE, STORY_HOURS, type HighlightPatch, type SocialHighlight, type SocialMedia, type SocialPost, type SocialStory, type StoryOverlay } from './types';
 
 /** A photo or video picked from the library or taken with the camera. */
 export type LocalPick = Readonly<{
@@ -149,6 +149,13 @@ export async function createPost(userId: string, picks: ReadonlyArray<LocalPick>
   await write(userId, s);
 }
 
+export async function updatePostCaption(userId: string, postId: string, caption: string | null): Promise<void> {
+  const s = await read(userId);
+  const clean = caption?.trim().slice(0, MAX_CAPTION) || null;
+  s.posts = s.posts.map((p) => (p.id === postId ? { ...p, caption: clean } : p));
+  await write(userId, s);
+}
+
 export async function deletePost(userId: string, postId: string): Promise<void> {
   const s = await read(userId);
   const post = s.posts.find((p) => p.id === postId);
@@ -176,7 +183,24 @@ export async function deleteStory(userId: string, storyId: string): Promise<void
 
 export async function createHighlight(userId: string, title: string, storyIds: ReadonlyArray<string>): Promise<void> {
   const s = await read(userId);
-  s.highlights.push({ id: newId('h'), title: title.trim().slice(0, 30), storyIds: [...storyIds], createdAt: new Date().toISOString() });
+  s.highlights.push({ id: newId('h'), title: title.trim().slice(0, MAX_HIGHLIGHT_TITLE), storyIds: [...storyIds], createdAt: new Date().toISOString() });
+  await write(userId, s);
+}
+
+/** Rename, add or remove stories. A highlight left with no story is removed, as in deleteStory. */
+export async function updateHighlight(userId: string, highlightId: string, patch: HighlightPatch): Promise<void> {
+  const s = await read(userId);
+  const known = new Set(s.stories.map((x) => x.id));
+  const remove = new Set(patch.removeStoryIds ?? []);
+  s.highlights = s.highlights
+    .map((h) => {
+      if (h.id !== highlightId) return h;
+      const kept = h.storyIds.filter((id) => !remove.has(id));
+      const added = (patch.addStoryIds ?? []).filter((id) => known.has(id) && !kept.includes(id));
+      const title = patch.title?.trim().slice(0, MAX_HIGHLIGHT_TITLE) || h.title;
+      return { ...h, title, storyIds: [...kept, ...added] };
+    })
+    .filter((h) => h.storyIds.length > 0);
   await write(userId, s);
 }
 

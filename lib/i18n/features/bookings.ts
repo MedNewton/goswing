@@ -189,6 +189,7 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'bookings.co.err.max_per_order': 'You can book up to {{count}} tickets per booking.',
     'bookings.co.err.hold_expired': 'Your tickets were held for 10 minutes and the hold expired. Please try again.',
     'bookings.co.err.pay_at_venue_disabled': 'Paying at the venue isn’t available for this event.',
+    'bookings.co.err.sales_paused': 'Bookings for this event are paused right now.',
     'bookings.co.err.not_found': 'This event or ticket is no longer available.',
 
     // Ticket offer picker (event page)
@@ -384,6 +385,7 @@ const strings: { en: Record<string, string>; fr: Record<string, string> } = {
     'bookings.co.err.max_per_order': 'Vous pouvez réserver jusqu’à {{count}} billets par réservation.',
     'bookings.co.err.hold_expired': 'Vos billets étaient bloqués 10 minutes et le délai a expiré. Réessayez.',
     'bookings.co.err.pay_at_venue_disabled': 'Le paiement sur place n’est pas disponible pour cet événement.',
+    'bookings.co.err.sales_paused': 'Les réservations pour cet événement sont suspendues pour le moment.',
     'bookings.co.err.not_found': 'Cet événement ou ce billet n’est plus disponible.',
 
     'bookings.pick.title': 'Choisissez vos billets',

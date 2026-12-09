@@ -40,6 +40,8 @@ export type SocialStory = Readonly<{
   overlays: ReadonlyArray<StoryOverlay>;
   createdAt: string;
   expiresAt: string;
+  /** Views by others; returned to the author only (API mode). */
+  viewCount?: number | null;
 }>;
 
 export type SocialHighlight = Readonly<{
@@ -47,6 +49,33 @@ export type SocialHighlight = Readonly<{
   title: string;
   coverUrl: string | null;
   storyIds: ReadonlyArray<string>;
+}>;
+
+/** A person in a list (followers, following, story viewers): spec PublicUser. */
+export type SocialUser = Readonly<{
+  id: string;
+  username: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  hasActiveStory: boolean;
+  /** Followers / following lists: whether the caller follows this person. */
+  isFollowing?: boolean;
+  /** Story viewers: when this person saw the story. */
+  viewedAt?: string | null;
+}>;
+
+export type SocialUserPage = Readonly<{ items: ReadonlyArray<SocialUser>; nextCursor: string | null }>;
+
+export type ReportReason = 'spam' | 'nudity' | 'violence' | 'harassment' | 'other';
+export const REPORT_REASONS: ReadonlyArray<ReportReason> = ['spam', 'nudity', 'violence', 'harassment', 'other'];
+
+export const MAX_CAPTION = 2200;
+export const MAX_HIGHLIGHT_TITLE = 30;
+
+export type HighlightPatch = Readonly<{
+  title?: string;
+  addStoryIds?: ReadonlyArray<string>;
+  removeStoryIds?: ReadonlyArray<string>;
 }>;
 
 export type SocialCounts = Readonly<{ posts: number; followers: number; following: number }>;

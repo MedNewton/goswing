@@ -1,46 +1,68 @@
-// components/social/NewHighlightSheet.tsx — pick stories and a title for a highlight.
+// components/social/NewHighlightSheet.tsx — pick stories and a title for a
+// highlight: a new one (route 205) or, with `initial`, an existing one to
+// rename and add / remove stories (route 206).
 import React, { useEffect, useState, type ReactElement } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Pressable, Text, View, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { Check } from 'lucide-react-native';
 
 import { Cover, GsButton, GsSheet } from '@/components/gs';
 import TextInput from '@/components/ui/AppTextInput';
 import { gs } from '@/theme/colors';
-import type { SocialStory } from '@/lib/social/types';
+import { socialErrorMessage } from '@/lib/social/format';
+import { MAX_HIGHLIGHT_TITLE, type SocialStory } from '@/lib/social/types';
 
 export default function NewHighlightSheet({
   visible,
   stories,
+  initial,
   onClose,
   onCreate,
-}: Readonly<{ visible: boolean; stories: ReadonlyArray<SocialStory>; onClose: () => void; onCreate: (title: string, storyIds: ReadonlyArray<string>) => Promise<void> }>): ReactElement {
+}: Readonly<{
+  visible: boolean;
+  stories: ReadonlyArray<SocialStory>;
+  /** Edit mode: the highlight's current title and stories. */
+  initial?: Readonly<{ title: string; storyIds: ReadonlyArray<string> }> | null;
+  onClose: () => void;
+  onCreate: (title: string, storyIds: ReadonlyArray<string>) => Promise<void>;
+}>): ReactElement {
   const { t, i18n } = useTranslation();
   const { width } = useWindowDimensions();
   const [title, setTitle] = useState<string>('');
   const [picked, setPicked] = useState<ReadonlyArray<string>>([]);
   const [saving, setSaving] = useState<boolean>(false);
+  const editing = initial != null;
 
   useEffect(() => {
     if (visible) {
-      setTitle('');
-      setPicked([]);
+      setTitle(initial?.title ?? '');
+      setPicked(initial?.storyIds ?? []);
     }
-  }, [visible]);
+  }, [visible, initial]);
 
   const tileW = Math.floor((width - 40 - 16) / 3);
   const toggle = (id: string): void => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  const canSave = title.trim().length > 0 && picked.length > 0 && !saving;
+  const changed =
+    !editing ||
+    title.trim() !== initial.title.trim() ||
+    picked.length !== initial.storyIds.length ||
+    picked.some((id) => !initial.storyIds.includes(id));
+  const canSave = title.trim().length > 0 && picked.length > 0 && changed && !saving;
+  const saveLabel = editing
+    ? t('social.highlight.save')
+    : picked.length > 0
+      ? t('social.highlight.addCount', { count: picked.length })
+      : t('social.highlight.add');
 
   return (
     <GsSheet
       visible={visible}
       onClose={onClose}
-      title={t('social.highlight.newTitle')}
+      title={editing ? t('social.highlight.editTitle') : t('social.highlight.newTitle')}
       footer={
         stories.length > 0 ? (
           <GsButton
-            label={picked.length > 0 ? t('social.highlight.addCount', { count: picked.length }) : t('social.highlight.add')}
+            label={saveLabel}
             fullWidth
             size="lg"
             disabled={!canSave}
@@ -50,6 +72,8 @@ export default function NewHighlightSheet({
               try {
                 await onCreate(title.trim(), picked);
                 onClose();
+              } catch (e: unknown) {
+                Alert.alert(t('social.highlight.saveFailed'), socialErrorMessage(e, t));
               } finally {
                 setSaving(false);
               }
@@ -67,7 +91,7 @@ export default function NewHighlightSheet({
           <Text className="mb-2 text-[14px] font-bold text-ink">{t('social.highlight.nameLabel')}</Text>
           <TextInput
             value={title}
-            onChangeText={(v) => setTitle(v.slice(0, 30))}
+            onChangeText={(v) => setTitle(v.slice(0, MAX_HIGHLIGHT_TITLE))}
             placeholder={t('social.highlight.namePlaceholder')}
             placeholderTextColor={gs.faint}
             accessibilityLabel={t('social.highlight.nameLabel')}
@@ -76,6 +100,7 @@ export default function NewHighlightSheet({
             returnKeyType="done"
           />
           <Text className="mb-2 mt-5 text-[14px] font-bold text-ink">{t('social.highlight.pick')}</Text>
+          {editing && picked.length === 0 ? <Text className="mb-2 text-[13px] leading-[18px] text-muted">{t('social.highlight.keepOne')}</Text> : null}
           <View className="flex-row flex-wrap" style={{ gap: 8 }}>
             {stories.map((s) => {
               const n = picked.indexOf(s.id);

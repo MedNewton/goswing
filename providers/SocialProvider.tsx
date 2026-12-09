@@ -9,12 +9,14 @@ import { useProfile } from '@/hooks/profile/useProfile';
 import * as device from '@/lib/social/device';
 import type { LocalPick } from '@/lib/social/device';
 import * as remote from '@/lib/social/remote';
-import { isActiveStory, type SocialCounts, type SocialHighlight, type SocialPost, type SocialStory, type StoryOverlay } from '@/lib/social/types';
+import { isActiveStory, type HighlightPatch, type SocialCounts, type SocialHighlight, type SocialPost, type SocialStory, type StoryOverlay } from '@/lib/social/types';
 
 export type SocialMode = 'loading' | 'api' | 'device';
 
 export type SocialContextValue = Readonly<{
   mode: SocialMode;
+  /** The user's id on the social API (`mode === 'api'`), for routes that take one (followers…). */
+  meId: string | null;
   posts: ReadonlyArray<SocialPost>;
   /** Active (unexpired) stories, oldest first — the order they play in. */
   activeStories: ReadonlyArray<SocialStory>;
@@ -24,10 +26,14 @@ export type SocialContextValue = Readonly<{
   counts: SocialCounts;
   reload: () => Promise<void>;
   createPost: (picks: ReadonlyArray<LocalPick>, caption: string | null, locationName: string | null) => Promise<void>;
+  /** Author only (route 195); an empty caption removes it. */
+  editPostCaption: (postId: string, caption: string | null) => Promise<void>;
   deletePost: (postId: string) => Promise<void>;
   createStory: (pick: LocalPick, overlays: ReadonlyArray<StoryOverlay>) => Promise<void>;
   deleteStory: (storyId: string) => Promise<void>;
   createHighlight: (title: string, storyIds: ReadonlyArray<string>) => Promise<void>;
+  /** Rename, add or remove stories (route 206). */
+  updateHighlight: (highlightId: string, patch: HighlightPatch) => Promise<void>;
   deleteHighlight: (highlightId: string) => Promise<void>;
   highlightStories: (highlight: SocialHighlight) => Promise<ReadonlyArray<SocialStory>>;
 }>;
@@ -44,6 +50,7 @@ export function SocialProvider({ userId, children }: Readonly<{ userId: string; 
   authorRef.current = author;
 
   const [mode, setMode] = useState<SocialMode>('loading');
+  const [meId, setMeId] = useState<string | null>(null);
   const [posts, setPosts] = useState<ReadonlyArray<SocialPost>>([]);
   const [stories, setStories] = useState<ReadonlyArray<SocialStory>>([]);
   const [highlights, setHighlights] = useState<ReadonlyArray<SocialHighlight>>([]);
@@ -73,10 +80,12 @@ export function SocialProvider({ userId, children }: Readonly<{ userId: string; 
     try {
       const me = await remote.getProfile('me');
       setMode('api');
+      setMeId(String(me.id));
       setRemoteCounts({ posts: me.counts?.posts ?? 0, followers: me.counts?.followers ?? 0, following: me.counts?.following ?? 0 });
       await loadRemote(me.id);
     } catch {
       setMode('device');
+      setMeId(null);
       setRemoteCounts(null);
       await loadDevice();
     }
@@ -115,6 +124,20 @@ export function SocialProvider({ userId, children }: Readonly<{ userId: string; 
       await after();
     },
     [mode, userId, after],
+  );
+
+  const editPostCaption = useCallback(
+    async (postId: string, caption: string | null) => {
+      const clean = caption?.trim() || null;
+      if (mode === 'api') {
+        const updated = await remote.updatePostCaption(postId, clean);
+        setPosts((list) => list.map((p) => (p.id === postId ? { ...p, caption: updated.caption, locationName: updated.locationName } : p)));
+      } else {
+        await device.updatePostCaption(userId, postId, clean);
+        setPosts((list) => list.map((p) => (p.id === postId ? { ...p, caption: clean } : p)));
+      }
+    },
+    [mode, userId],
   );
 
   const deletePost = useCallback(
@@ -157,6 +180,26 @@ export function SocialProvider({ userId, children }: Readonly<{ userId: string; 
     [mode, userId, after],
   );
 
+  const updateHighlight = useCallback(
+    async (highlightId: string, patch: HighlightPatch) => {
+      if (mode === 'api') {
+        const h = await remote.updateHighlight(highlightId, patch);
+        const remove = new Set(patch.removeStoryIds ?? []);
+        setHighlights((list) =>
+          list.map((x) => {
+            if (x.id !== highlightId) return x;
+            const ids = h.storyIds.length > 0 ? h.storyIds : [...x.storyIds.filter((id) => !remove.has(id)), ...(patch.addStoryIds ?? []).filter((id) => !x.storyIds.includes(id))];
+            return { ...x, title: h.title, coverUrl: h.coverUrl ?? x.coverUrl, storyIds: ids };
+          }),
+        );
+      } else {
+        await device.updateHighlight(userId, highlightId, patch);
+        await loadDevice();
+      }
+    },
+    [mode, userId, loadDevice],
+  );
+
   const deleteHighlight = useCallback(
     async (highlightId: string) => {
       if (mode === 'api') await remote.deleteHighlight(highlightId);
@@ -188,6 +231,7 @@ export function SocialProvider({ userId, children }: Readonly<{ userId: string; 
   const value = useMemo<SocialContextValue>(
     () => ({
       mode,
+      meId,
       posts,
       activeStories,
       archive: stories,
@@ -195,14 +239,34 @@ export function SocialProvider({ userId, children }: Readonly<{ userId: string; 
       counts,
       reload,
       createPost,
+      editPostCaption,
       deletePost,
       createStory,
       deleteStory,
       createHighlight,
+      updateHighlight,
       deleteHighlight,
       highlightStories,
     }),
-    [mode, posts, activeStories, stories, highlights, counts, reload, createPost, deletePost, createStory, deleteStory, createHighlight, deleteHighlight, highlightStories],
+    [
+      mode,
+      meId,
+      posts,
+      activeStories,
+      stories,
+      highlights,
+      counts,
+      reload,
+      createPost,
+      editPostCaption,
+      deletePost,
+      createStory,
+      deleteStory,
+      createHighlight,
+      updateHighlight,
+      deleteHighlight,
+      highlightStories,
+    ],
   );
 
   return <SocialContext.Provider value={value}>{children}</SocialContext.Provider>;

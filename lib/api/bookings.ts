@@ -421,6 +421,8 @@ export type CheckoutErrorCode =
   | 'max_per_order'
   | 'hold_expired'
   | 'pay_at_venue_disabled'
+  /** The organiser's account is deactivated (Phase 5 route 293). */
+  | 'sales_paused'
   | 'not_found'
   | 'other';
 
@@ -442,6 +444,7 @@ export function checkoutErrorCode(e: unknown): CheckoutErrorCode | null {
     case 'max_per_order':
     case 'hold_expired':
     case 'pay_at_venue_disabled':
+    case 'sales_paused':
       return raw;
     default:
       if (e.status === 410) return 'hold_expired';
