@@ -2,9 +2,10 @@
 //
 // Cover band with @username, + (Create: post or story) and ≡ (account menu,
 // the former Profile screen). Avatar with a ring when a story is live, name,
-// posts · followers · following, bio, city, Edit / Share profile, story
-// highlights, and the All / Photos / Videos grid. Data: SocialProvider
-// (Odoo § Q when live, otherwise kept on this phone).
+// posts · followers · following (tappable with the social API: lists, routes
+// 191 / 192), bio, city, Edit / Share profile, story highlights (touch and
+// hold: edit, route 206, or delete), and the All / Photos / Videos grid.
+// Data: SocialProvider (Odoo § Q when live, otherwise kept on this phone).
 import React, { useMemo, useState, type ReactElement } from 'react';
 import { ActionSheetIOS, Alert, Image, Platform, Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -17,9 +18,9 @@ import { useAppNav } from '@/navigation/AppNav';
 import { useProfile } from '@/hooks/profile/useProfile';
 import { useSocial } from '@/providers/SocialProvider';
 import { compactCount } from '@/lib/format';
-import { initials } from '@/lib/social/format';
+import { initials, socialErrorMessage } from '@/lib/social/format';
 import { matchesFilter, type PostFilter, type SocialHighlight, type SocialPost, type SocialStory } from '@/lib/social/types';
-import { StatsLine, UnderlineTabs } from '@/screens/discover/components/DetailParts';
+import { UnderlineTabs } from '@/screens/discover/components/DetailParts';
 import { shareText } from '@/screens/discover/lib/places';
 import PostGrid from '@/components/social/PostGrid';
 import PostView from '@/components/social/PostView';
@@ -28,8 +29,33 @@ import StoryViewer from '@/components/social/StoryViewer';
 import NewHighlightSheet from '@/components/social/NewHighlightSheet';
 import StoryComposer from '@/components/social/StoryComposer';
 import PostComposer from '@/components/social/PostComposer';
+import FollowListSheet, { type FollowTab } from '@/components/social/FollowListSheet';
 
 const AVATAR = 100;
+/** Let an action sheet / alert finish closing before a sheet modal opens. */
+const AFTER_MENU_MS = 300;
+
+/** "12 followers" in the stats line; a button when `onPress` is set. */
+function Stat({ value, label, onPress, a11y }: Readonly<{ value: string; label: string; onPress?: () => void; a11y?: string }>): ReactElement {
+  const text = (
+    <Text className="text-[14px] text-subtle">
+      <Text className="font-extrabold text-ink">{value}</Text> {label}
+    </Text>
+  );
+  if (!onPress) return text;
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={a11y} hitSlop={{ top: 12, bottom: 12, left: 4, right: 4 }} className="active:opacity-60">
+      {text}
+    </Pressable>
+  );
+}
+
+type HighlightEdit = Readonly<{
+  highlight: SocialHighlight;
+  initial: Readonly<{ title: string; storyIds: ReadonlyArray<string> }>;
+  /** The archive plus the highlight's own stories. */
+  pool: ReadonlyArray<SocialStory>;
+}>;
 
 export default function SocialProfileTab(): ReactElement {
   const { t } = useTranslation();
@@ -44,6 +70,8 @@ export default function SocialProfileTab(): ReactElement {
   const [viewer, setViewer] = useState<Readonly<{ stories: ReadonlyArray<SocialStory>; title: string | null; own: boolean }> | null>(null);
   const [openPost, setOpenPost] = useState<SocialPost | null>(null);
   const [newHighlight, setNewHighlight] = useState<boolean>(false);
+  const [highlightEdit, setHighlightEdit] = useState<HighlightEdit | null>(null);
+  const [follows, setFollows] = useState<FollowTab | null>(null);
   const [refreshing, setRefreshing] = useState<boolean>(false);
 
   const name = profile?.name?.trim() ?? '';
@@ -51,6 +79,10 @@ export default function SocialProfileTab(): ReactElement {
   const author = useMemo(() => ({ name: name || username || '', avatarUrl: profile?.avatarUri ?? null }), [name, username, profile?.avatarUri]);
   const hasStory = social.activeStories.length > 0;
   const posts = useMemo(() => social.posts.filter((p) => matchesFilter(p, filter)), [social.posts, filter]);
+  // The open post follows edits (caption) made while it is shown.
+  const shownPost = openPost ? (social.posts.find((p) => p.id === openPost.id) ?? openPost) : null;
+  // Follower lists and story viewers need the social API.
+  const api = social.mode === 'api' && social.meId != null;
 
   const onRefresh = async (): Promise<void> => {
     setRefreshing(true);
@@ -73,18 +105,43 @@ export default function SocialProfileTab(): ReactElement {
     }
   };
 
+  const editHighlight = async (h: SocialHighlight): Promise<void> => {
+    try {
+      const current = await social.highlightStories(h);
+      const byId = new Map(social.archive.map((s) => [s.id, s] as const));
+      for (const s of current) if (!byId.has(s.id)) byId.set(s.id, s);
+      const pool = [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      setHighlightEdit({ highlight: h, initial: { title: h.title, storyIds: current.map((s) => s.id) }, pool });
+    } catch (e: unknown) {
+      Alert.alert(t('common.error'), socialErrorMessage(e, t));
+    }
+  };
+
+  const saveHighlight = async (edit: HighlightEdit, title: string, storyIds: ReadonlyArray<string>): Promise<void> => {
+    const before = edit.initial.storyIds;
+    await social.updateHighlight(edit.highlight.id, {
+      title: title !== edit.initial.title ? title : undefined,
+      addStoryIds: storyIds.filter((id) => !before.includes(id)),
+      removeStoryIds: before.filter((id) => !storyIds.includes(id)),
+    });
+  };
+
   const highlightOptions = (h: SocialHighlight): void => {
     const del = (): void => {
-      social.deleteHighlight(h.id).catch((e: unknown) => Alert.alert(t('common.error'), e instanceof Error ? e.message : String(e)));
+      social.deleteHighlight(h.id).catch((e: unknown) => Alert.alert(t('common.error'), socialErrorMessage(e, t)));
+    };
+    const edit = (): void => {
+      setTimeout(() => void editHighlight(h), AFTER_MENU_MS);
     };
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
-        { title: h.title, options: [t('social.highlight.delete'), t('common.cancel')], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
-        (i) => (i === 0 ? del() : undefined),
+        { title: h.title, options: [t('social.highlight.edit'), t('social.highlight.delete'), t('common.cancel')], destructiveButtonIndex: 1, cancelButtonIndex: 2 },
+        (i) => (i === 0 ? edit() : i === 1 ? del() : undefined),
       );
     } else {
       Alert.alert(h.title, undefined, [
         { text: t('common.cancel'), style: 'cancel' },
+        { text: t('social.highlight.edit'), onPress: edit },
         { text: t('social.highlight.delete'), style: 'destructive', onPress: del },
       ]);
     }
@@ -177,13 +234,23 @@ export default function SocialProfileTab(): ReactElement {
             </Pressable>
           )}
 
-          <StatsLine
-            items={[
-              { value: compactCount(social.counts.posts), label: t('social.profile.posts', { count: social.counts.posts }) },
-              { value: compactCount(social.counts.followers), label: t('social.profile.followers', { count: social.counts.followers }) },
-              { value: compactCount(social.counts.following), label: t('social.profile.following') },
-            ]}
-          />
+          <View className="mt-2 flex-row flex-wrap items-center">
+            <Stat value={compactCount(social.counts.posts)} label={t('social.profile.posts', { count: social.counts.posts })} />
+            <Text className="text-[14px] text-subtle"> · </Text>
+            <Stat
+              value={compactCount(social.counts.followers)}
+              label={t('social.profile.followers', { count: social.counts.followers })}
+              onPress={api ? () => setFollows('followers') : undefined}
+              a11y={t('social.follows.seeFollowers', { count: social.counts.followers })}
+            />
+            <Text className="text-[14px] text-subtle"> · </Text>
+            <Stat
+              value={compactCount(social.counts.following)}
+              label={t('social.profile.following')}
+              onPress={api ? () => setFollows('following') : undefined}
+              a11y={t('social.follows.seeFollowing', { count: social.counts.following })}
+            />
+          </View>
 
           {extras.bio ? <Text className="mt-3 text-[15px] leading-[22px] text-ink">{extras.bio}</Text> : null}
           {profile?.city ? (
@@ -278,11 +345,27 @@ export default function SocialProfileTab(): ReactElement {
         author={author}
         onClose={() => setViewer(null)}
         onDelete={viewer?.own ? (s) => social.deleteStory(s.id) : undefined}
+        // Own stories and highlights: who saw each story (API only).
+        showViewers={api}
       />
 
-      <PostView post={openPost} onClose={() => setOpenPost(null)} onDelete={(p) => social.deletePost(p.id)} />
+      <PostView
+        post={shownPost}
+        onClose={() => setOpenPost(null)}
+        onDelete={(p) => social.deletePost(p.id)}
+        onEditCaption={(p, caption) => social.editPostCaption(p.id, caption)}
+      />
 
       <NewHighlightSheet visible={newHighlight} stories={social.archive} onClose={() => setNewHighlight(false)} onCreate={(title, ids) => social.createHighlight(title, ids)} />
+      <NewHighlightSheet
+        visible={highlightEdit != null}
+        stories={highlightEdit?.pool ?? []}
+        initial={highlightEdit?.initial ?? null}
+        onClose={() => setHighlightEdit(null)}
+        onCreate={(title, ids) => (highlightEdit ? saveHighlight(highlightEdit, title, ids) : Promise.resolve())}
+      />
+
+      <FollowListSheet userId={social.meId} tab={follows} onClose={() => setFollows(null)} />
     </View>
   );
 }

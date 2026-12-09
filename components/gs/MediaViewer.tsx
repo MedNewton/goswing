@@ -2,13 +2,15 @@
 //
 // Swipe between items, pinch to zoom photos (iOS), videos play with native
 // controls while they are on screen. Used by the event page photos, the
-// organizer Posts tab and social posts.
-import React, { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+// organizer Posts tab and social posts. `onMore` adds a "…" button (e.g.
+// Report on someone else's post); sheets it opens go in `children`, so they
+// show above this modal.
+import React, { useCallback, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { FlatList, Image, Modal, Platform, Pressable, ScrollView, StatusBar, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useTranslation } from 'react-i18next';
-import { X } from 'lucide-react-native';
+import { MoreHorizontal, X } from 'lucide-react-native';
 
 export type ViewerItem = Readonly<{
   id: string;
@@ -23,6 +25,12 @@ export type MediaViewerProps = Readonly<{
   items: ReadonlyArray<ViewerItem>;
   startIndex?: number;
   onClose: () => void;
+  /** "…" button for the item on screen; hidden when it returns false from `canMore`. */
+  onMore?: (item: ViewerItem, index: number) => void;
+  canMore?: (item: ViewerItem) => boolean;
+  moreLabel?: string;
+  /** Rendered inside the modal (sheets opened from `onMore`). */
+  children?: ReactNode;
 }>;
 
 function VideoPage({ uri, active, width, height }: Readonly<{ uri: string; active: boolean; width: number; height: number }>): ReactElement {
@@ -54,7 +62,7 @@ function ImagePage({ uri, width, height }: Readonly<{ uri: string; width: number
   );
 }
 
-export default function MediaViewer({ visible, items, startIndex = 0, onClose }: MediaViewerProps): ReactElement {
+export default function MediaViewer({ visible, items, startIndex = 0, onClose, onMore, canMore, moreLabel, children }: MediaViewerProps): ReactElement {
   const { t } = useTranslation();
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -124,7 +132,19 @@ export default function MediaViewer({ visible, items, startIndex = 0, onClose }:
           ) : (
             <View />
           )}
-          <View style={{ width: 40 }} />
+          {onMore && current && (canMore ? canMore(current) : true) ? (
+            <Pressable
+              onPress={() => onMore(current, index)}
+              accessibilityRole="button"
+              accessibilityLabel={moreLabel ?? t('gs.viewer.more')}
+              hitSlop={8}
+              style={{ height: 40, width: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.18)' }}
+            >
+              <MoreHorizontal size={22} color="#fff" />
+            </Pressable>
+          ) : (
+            <View style={{ width: 40 }} />
+          )}
         </View>
 
         {current?.caption ? (
@@ -147,6 +167,7 @@ export default function MediaViewer({ visible, items, startIndex = 0, onClose }:
           </View>
         ) : null}
       </View>
+      {children}
     </Modal>
   );
 }

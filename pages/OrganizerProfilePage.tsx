@@ -14,7 +14,7 @@ import { BadgeCheck, Building2, CalendarX, Globe, AtSign, Images, Lock, Mail, Ma
 
 import { EmptyState, GsButton, MediaViewer, StatusChip } from '@/components/gs';
 import PostGrid from '@/components/social/PostGrid';
-import { getOrganizerPosts } from '@/lib/social/organizerPosts';
+import { getOrganizerPosts, isGalleryFallbackPost } from '@/lib/social/organizerPosts';
 import type { SocialPost } from '@/lib/social/types';
 import { gs } from '@/theme/colors';
 import { compactCount, hhmm } from '@/lib/format';
@@ -43,6 +43,7 @@ import { EventDateRow } from '@/screens/discover/components/EventCards';
 import WriteReviewSheet from '@/screens/discover/components/WriteReviewSheet';
 import ReviewsList from '@/screens/discover/components/ReviewsList';
 import { plainText, shareText } from '@/screens/discover/lib/places';
+import ReportPostSheet, { openReportMenu, type ReportTarget } from '@/components/social/ReportPostSheet';
 
 type Tab = 'upcoming' | 'posts' | 'reviews' | 'about';
 
@@ -76,6 +77,7 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
   const [upcoming, setUpcoming] = useState<Loadable<OrganizerEvent>>(EMPTY);
   const [posts, setPosts] = useState<Loadable<SocialPost>>(EMPTY);
   const [viewerAt, setViewerAt] = useState<number | null>(null);
+  const [report, setReport] = useState<ReportTarget | null>(null);
   // Reviews load the first time the tab opens, then stay.
   const [reviewsWanted, setReviewsWanted] = useState(false);
   const reviews = useTargetReviews('organizer', organizerId, { enabled: reviewsWanted && !!organizerId });
@@ -333,7 +335,21 @@ export default function OrganizerProfilePage({ organizerId, organizerName, onBac
         </View>
       </ScrollView>
 
-      <MediaViewer visible={viewerAt !== null} startIndex={Math.max(0, viewerAt ?? 0)} items={viewerItems} onClose={() => setViewerAt(null)} />
+      <MediaViewer
+        visible={viewerAt !== null}
+        startIndex={Math.max(0, viewerAt ?? 0)}
+        items={viewerItems}
+        onClose={() => setViewerAt(null)}
+        // Report a post (route 197); gallery fallback items are not posts.
+        canMore={(it) => !isGalleryFallbackPost(it.id)}
+        moreLabel={t('social.post.options')}
+        onMore={(_, i) => {
+          const postId = viewerItems[i]?.postId;
+          if (postId) openReportMenu(t, () => setReport({ postId, authorName: name }));
+        }}
+      >
+        <ReportPostSheet target={report} onClose={() => setReport(null)} />
+      </MediaViewer>
 
       {visits ? (
         <WriteReviewSheet

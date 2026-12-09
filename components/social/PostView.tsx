@@ -1,7 +1,8 @@
 // components/social/PostView.tsx — one post: author, photos / videos, caption.
 //
 // Opened from a profile grid. Swipe between items (dots show the position);
-// videos play inline. The owner can delete the post.
+// videos play inline. The owner can edit the caption (route 195) or delete
+// the post; anyone else can report it (route 197).
 import React, { useEffect, useState, type ReactElement } from 'react';
 import { ActionSheetIOS, Alert, FlatList, Image, Modal, Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type ViewToken } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -11,8 +12,13 @@ import { ChevronLeft, MapPin, MoreHorizontal } from 'lucide-react-native';
 
 import Cover from '@/components/gs/Cover';
 import { gs } from '@/theme/colors';
-import { initials } from '@/lib/social/format';
+import { initials, socialErrorMessage } from '@/lib/social/format';
 import type { SocialMedia, SocialPost } from '@/lib/social/types';
+import EditCaptionSheet from './EditCaptionSheet';
+import ReportPostSheet, { type ReportTarget } from './ReportPostSheet';
+
+/** Let an action sheet / alert finish closing before a sheet modal opens. */
+const AFTER_MENU_MS = 300;
 
 function VideoItem({ uri, active, size }: Readonly<{ uri: string; active: boolean; size: { w: number; h: number } }>): ReactElement {
   const player = useVideoPlayer(uri, (p) => {
@@ -35,14 +41,32 @@ export default function PostView({
   post,
   onClose,
   onDelete,
-}: Readonly<{ post: SocialPost | null; onClose: () => void; onDelete?: (post: SocialPost) => Promise<void> }>): ReactElement {
+  onEditCaption,
+  reportable = false,
+}: Readonly<{
+  post: SocialPost | null;
+  onClose: () => void;
+  /** Owner only. */
+  onDelete?: (post: SocialPost) => Promise<void>;
+  /** Owner only. */
+  onEditCaption?: (post: SocialPost, caption: string | null) => Promise<void>;
+  /** Someone else's post: the menu offers "Report". */
+  reportable?: boolean;
+}>): ReactElement {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [page, setPage] = useState<number>(0);
   const size = { w: width, h: Math.round(width * 1.25) };
 
-  useEffect(() => setPage(0), [post?.id]);
+  const [editing, setEditing] = useState<boolean>(false);
+  const [report, setReport] = useState<ReportTarget | null>(null);
+
+  useEffect(() => {
+    setPage(0);
+    setEditing(false);
+    setReport(null);
+  }, [post?.id]);
 
   const onViewable = React.useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
     const i = viewableItems[0]?.index;
@@ -52,7 +76,7 @@ export default function PostView({
   const confirmDelete = (): void => {
     if (!post || !onDelete) return;
     const run = (): void => {
-      void onDelete(post).then(onClose, (e: unknown) => Alert.alert(t('common.error'), e instanceof Error ? e.message : String(e)));
+      void onDelete(post).then(onClose, (e: unknown) => Alert.alert(t('common.error'), socialErrorMessage(e, t)));
     };
     if (Platform.OS === 'ios') {
       ActionSheetIOS.showActionSheetWithOptions(
@@ -63,6 +87,33 @@ export default function PostView({
       Alert.alert(t('social.post.deleteTitle'), undefined, [
         { text: t('common.cancel'), style: 'cancel' },
         { text: t('social.post.delete'), style: 'destructive', onPress: run },
+      ]);
+    }
+  };
+
+  const own = onDelete != null || onEditCaption != null;
+  const hasMenu = own || reportable;
+
+  const openMenu = (): void => {
+    if (!post) return;
+    type Item = Readonly<{ label: string; destructive?: boolean; run: () => void }>;
+    const later = (fn: () => void) => () => setTimeout(fn, AFTER_MENU_MS);
+    const items: Item[] = own
+      ? [
+          ...(onEditCaption ? [{ label: t('social.post.editCaption'), run: later(() => setEditing(true)) }] : []),
+          ...(onDelete ? [{ label: t('social.post.delete'), destructive: true, run: later(confirmDelete) }] : []),
+        ]
+      : [{ label: t('social.report.action'), destructive: true, run: later(() => setReport({ postId: post.id, authorName: post.authorName })) }];
+    if (Platform.OS === 'ios') {
+      const destructive = items.map((it, i) => (it.destructive ? i : -1)).filter((i) => i >= 0);
+      ActionSheetIOS.showActionSheetWithOptions(
+        { options: [...items.map((it) => it.label), t('common.cancel')], destructiveButtonIndex: destructive, cancelButtonIndex: items.length },
+        (i) => items[i]?.run(),
+      );
+    } else {
+      Alert.alert(t('social.post.options'), undefined, [
+        ...items.map((it) => ({ text: it.label, style: it.destructive ? ('destructive' as const) : ('default' as const), onPress: it.run })),
+        { text: t('common.cancel'), style: 'cancel' as const },
       ]);
     }
   };
@@ -105,8 +156,8 @@ export default function PostView({
                   </View>
                 ) : null}
               </View>
-              {onDelete ? (
-                <Pressable onPress={confirmDelete} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('social.post.options')} style={{ padding: 6 }}>
+              {hasMenu ? (
+                <Pressable onPress={openMenu} hitSlop={10} accessibilityRole="button" accessibilityLabel={t('social.post.options')} style={{ padding: 6 }}>
                   <MoreHorizontal size={24} color={gs.ink} />
                 </Pressable>
               ) : null}
@@ -150,6 +201,17 @@ export default function PostView({
           </ScrollView>
         ) : null}
       </View>
+
+      {/* Inside this modal so they show above it. */}
+      {onEditCaption ? (
+        <EditCaptionSheet
+          visible={editing && post != null}
+          caption={post?.caption ?? null}
+          onClose={() => setEditing(false)}
+          onSave={(caption) => (post ? onEditCaption(post, caption) : Promise.resolve())}
+        />
+      ) : null}
+      {reportable ? <ReportPostSheet target={report} onClose={() => setReport(null)} /> : null}
     </Modal>
   );
 }

@@ -10,19 +10,16 @@
 // posts for 209. A 404 `not_found` means an unknown organizer / venue.
 import { ApiError, getBoundApiCall } from '@/lib/api/client';
 import { getOrganizerGallery } from '@/lib/supabase/organizers';
-import { mapRemotePost, type RemotePost } from './remote';
+import { isRouteMissing as routeIsMissing, mapRemotePost, type RemotePost } from './remote';
 import type { SocialPost } from './types';
-
-/** The route itself is not deployed (as opposed to "no such organizer"). */
-function routeIsMissing(e: unknown): boolean {
-  if (!(e instanceof ApiError)) return false;
-  if (e.status === 405 || e.status === 501) return true;
-  return e.status === 404 && e.code !== 'not_found';
-}
 
 function isNotFound(e: unknown): boolean {
   return e instanceof ApiError && e.status === 404 && e.code === 'not_found';
 }
+
+/** Gallery fallback items are not posts: they cannot be reported (route 197). */
+export const GALLERY_POST_PREFIX = 'gallery-';
+export const isGalleryFallbackPost = (id: string): boolean => id.startsWith(GALLERY_POST_PREFIX);
 
 let routeMissing = false;
 
@@ -33,7 +30,7 @@ async function organizerGalleryPosts(organizerId: string, organizerName: string)
     .slice()
     .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
     .map((g) => ({
-      id: `gallery-${g.id}`,
+      id: `${GALLERY_POST_PREFIX}${g.id}`,
       authorType: 'organizer' as const,
       authorName: organizerName,
       authorAvatarUrl: null,

@@ -20,7 +20,7 @@ import { useAppNav } from '@/navigation/AppNav';
 import { useEvents } from '@/providers/EventsProvider';
 import { EmptyState, GsButton, MediaViewer } from '@/components/gs';
 import PostGrid from '@/components/social/PostGrid';
-import { getOrganizerPosts, getVenuePosts } from '@/lib/social/organizerPosts';
+import { getOrganizerPosts, getVenuePosts, isGalleryFallbackPost } from '@/lib/social/organizerPosts';
 import type { SocialPost } from '@/lib/social/types';
 import { followOrganizer, getOrganizerById, unfollowOrganizer, type OrganizerWithStats } from '@/lib/supabase/organizers';
 import { gs } from '@/theme/colors';
@@ -50,6 +50,7 @@ import { googleStatus, hoursStatus, openDirections, openStatus, placeSeedFromVen
 import { isThisMonthEvent, venueDistanceKm } from './lib/filtering';
 import { googlePhotoUrl, useGooglePlace } from '@/lib/api/webPlaces';
 import { GoogleAttribution, GooglePhotoStrip } from '@/components/places/GoogleParts';
+import ReportPostSheet, { openReportMenu, type ReportTarget } from '@/components/social/ReportPostSheet';
 
 type Tab = 'upcoming' | 'posts' | 'reviews' | 'about';
 
@@ -101,6 +102,7 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
   const [orgFollowDelta, setOrgFollowDelta] = useState<number>(0);
   const [posts, setPosts] = useState<Readonly<{ items: ReadonlyArray<SocialPost>; loaded: boolean }>>({ items: [], loaded: false });
   const [viewerAt, setViewerAt] = useState<number | null>(null);
+  const [report, setReport] = useState<ReportTarget | null>(null);
 
   // Events held at this venue (they name the organizer when the venue does not).
   const eventsRef = React.useRef(events);
@@ -506,7 +508,21 @@ function GoSwingPlace({ place, onBack }: Readonly<{ place: PlaceSeed; onBack: ()
         </View>
       </ScrollView>
 
-      <MediaViewer visible={viewerAt !== null} startIndex={Math.max(0, viewerAt ?? 0)} items={viewerItems} onClose={() => setViewerAt(null)} />
+      <MediaViewer
+        visible={viewerAt !== null}
+        startIndex={Math.max(0, viewerAt ?? 0)}
+        items={viewerItems}
+        onClose={() => setViewerAt(null)}
+        // Report a post (route 197); gallery fallback items are not posts.
+        canMore={(it) => !isGalleryFallbackPost(it.id)}
+        moreLabel={t('social.post.options')}
+        onMore={(_, i) => {
+          const postId = viewerItems[i]?.postId;
+          if (postId) openReportMenu(t, () => setReport({ postId, authorName: venue.name }));
+        }}
+      >
+        <ReportPostSheet target={report} onClose={() => setReport(null)} />
+      </MediaViewer>
 
       {visits ? (
         <WriteReviewSheet
