@@ -3675,6 +3675,8 @@ Nouvelle requête `from`, `to` (événements chevauchant la fenêtre, Phase 4 §
 
 **Nouveaux paramètres de requête :** `ticketTypeIds` (csv), `status` ajoute `guest_list` (tarifs marqués liste d'invités / liste gratuite) et `cancelled` (billets remboursés, libérés, annulés ; masqués des autres statuts). `q` correspond aussi à l'**e-mail** du détenteur et de l'acheteur.
 
+**Valeurs de `status` (définitives, 1.35.0) :** `checkedIn | notCheckedIn | paid | unpaid | free | released | refunded | guest_list | cancelled`. Alias acceptés : `checked_in`, `not_checked_in`, `guestList`. Toute autre valeur renvoie `400 invalid_parameter` avec `details.field = "status"`.
+
 **Les éléments** deviennent des `AdminTicket` (§ J) plus :
 
 | Champ | Type | Notes |
@@ -5522,3 +5524,26 @@ Merci de vérifier la même chose pour chaque nouveau chemin placé sous un segm
 3. Puis les étapes 2 et 3 du § T, dans l'ordre.
 
 Après chaque livraison, une courte note avec les numéros des routes mises en ligne suffit : nous les vérifions sur le site le jour même.
+
+### V.6 Points de contrat convenus après la version 1.35.0 (2026-12-10)
+
+Ces points ont été réglés après la 1.35.0. Ils remplacent toute formulation antérieure de cette spec.
+
+| Sujet | Règle |
+|---|---|
+| Capacité des billets | `capacity: null` sur un tarif signifie **illimité**. Le formulaire d'événement envoie `null` quand la quantité est laissée vide. Les totaux qui additionnent les capacités des tarifs valent `null` dès qu'un tarif est illimité (§ K.1). |
+| Devise | Tous les partenaires et montants sont en `EUR` pour l'instant, route 60 comprise. `MAD` reste réservé au § P.20. |
+| `venueType` | Enum `club \| bar \| pub \| restaurant \| rooftop \| concert_hall \| festival_ground \| lounge \| cafe \| other` plus `jazz_bar` (§ B53). Les anciennes valeurs ont été migrées : `Bar` → `bar`, `beach_club` → `club`, `open_air` → `festival_ground`, `cultural_center` → `concert_hall`. Le filtre `venueTypes[]` fonctionne sur les routes 1, 128 et 136. |
+| Tags | `musicStyles` et `partyTypes` sont envoyés en **libellés**. `categories` restent des **slugs** : l'app filtre dessus. |
+| `memberRole` / `role` | La route 109 envoie `memberRole` (`owner \| admin \| member`). `role` garde ses valeurs historiques (§ F.6). |
+| Images | Les routes publiques et de l'app envoient des URL absolues. Les routes de l'espace de travail (`/v1/admin/*`) envoient encore des chemins relatifs (`/web/image/<id>`) ; le site les rend absolus. |
+| Filtre de la porte | Voir les valeurs de `status` au § K.2. |
+| Route 5 | Remplit jusqu'à `limit` et ajoute `endsAtIso`. |
+| Route 343 | Les éléments de « ce soir » portent `startsAt` et `capacity`. |
+| Route 344 | `hostingRequestsIncoming` est toujours présent. |
+| Route 345 | `profileVisits` vaut `null` tant qu'il n'est pas suivi ; `byWeekday` a toujours 7 entrées. |
+| Route 77 | Ajoute les champs du § O.3 (`showUpRate`, `doorRevenueCents`, `refundsCount`, `refundsCents`, `ticketTypes`, `arrivalsByHour`, `music`, `avgRating`). Les montants valent `null` pour un membre sans accès finance. |
+| Route 238 | `pdfUrl` vaut `null` tant que GoSwing n'a pas déposé le PDF du contrat dans le back-office. |
+| Statut des événements | Une tâche serveur passe les événements en `live` / `completed` toutes les 15 minutes. |
+| `/v1/public/*` (116–125) | Inchangées tant que le nouveau site n'est pas en production et que nous n'avons pas confirmé la bascule. |
+
