@@ -3675,6 +3675,8 @@ New query `from`, `to` (events overlapping the window, Phase 4 § A.3) and `live
 
 **New query parameters:** `ticketTypeIds` (csv), `status` adds `guest_list` (tiers flagged as guest list / free list) and `cancelled` (refunded, released, cancelled tickets; hidden from the other statuses). `q` also matches the holder and buyer **email**.
 
+**`status` values (final, 1.35.0):** `checkedIn | notCheckedIn | paid | unpaid | free | released | refunded | guest_list | cancelled`. Accepted aliases: `checked_in`, `not_checked_in`, `guestList`. Any other value returns `400 invalid_parameter` with `details.field = "status"`.
+
 **Items** become `AdminTicket` (§ J) plus:
 
 | Field | Type | Notes |
@@ -5522,3 +5524,26 @@ Please check the same thing for every new path under an existing `:id` segment (
 3. Then § T steps 2 and 3 in order.
 
 After each delivery, a short note with the route numbers that went live is enough: we check them against the website the same day.
+
+### V.6 Contract notes agreed after release 1.35.0 (2026-12-10)
+
+These points were settled after 1.35.0. They replace any earlier wording in this spec.
+
+| Topic | Rule |
+|---|---|
+| Ticket capacity | `capacity: null` on a tier means **unlimited**. The event form sends `null` when the quantity is left empty. Totals that add tier capacities are `null` as soon as one tier is unlimited (§ K.1). |
+| Currency | Every partner and amount is in `EUR` for now, route 60 included. `MAD` stays reserved for § P.20. |
+| `venueType` | Enum `club \| bar \| pub \| restaurant \| rooftop \| concert_hall \| festival_ground \| lounge \| cafe \| other` plus `jazz_bar` (§ B53). Old values were migrated: `Bar` → `bar`, `beach_club` → `club`, `open_air` → `festival_ground`, `cultural_center` → `concert_hall`. The `venueTypes[]` filter works on routes 1, 128 and 136. |
+| Tags | `musicStyles` and `partyTypes` are sent as **labels**. `categories` stay **slugs**: the app filters on them. |
+| `memberRole` / `role` | Route 109 sends `memberRole` (`owner \| admin \| member`). `role` keeps its legacy values (§ F.6). |
+| Images | Public and app routes send absolute URLs. Workspace (`/v1/admin/*`) routes still send server-relative paths (`/web/image/<id>`); the website makes them absolute. |
+| Door filter | See the `status` values in § K.2. |
+| Route 5 | Fills up to `limit` and adds `endsAtIso`. |
+| Route 343 | Tonight items carry `startsAt` and `capacity`. |
+| Route 344 | `hostingRequestsIncoming` is always present. |
+| Route 345 | `profileVisits` is `null` until tracked; `byWeekday` always has 7 entries. |
+| Route 77 | Adds the § O.3 fields (`showUpRate`, `doorRevenueCents`, `refundsCount`, `refundsCents`, `ticketTypes`, `arrivalsByHour`, `music`, `avgRating`). Amounts are `null` for a member without finance access. |
+| Route 238 | `pdfUrl` is `null` until GoSwing uploads the agreement PDF in the back office. |
+| Event status | A server job moves events to `live` / `completed` every 15 minutes. |
+| `/v1/public/*` (116–125) | Unchanged until the new website is in production and we confirm the switch. |
+

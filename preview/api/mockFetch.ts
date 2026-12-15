@@ -10,8 +10,9 @@ import { discoverHandlers } from '../fixtures/discover';
 import { bookingsHandlers } from '../fixtures/bookings';
 import { profileHandlers } from '../fixtures/profile';
 import { webHandlers } from '../fixtures/web';
+import { setPreviewActingPartner, staffHandlers } from '../fixtures/staff';
 
-const HANDLERS: MockHandler[] = [...mapHandlers, ...discoverHandlers, ...bookingsHandlers, ...profileHandlers, ...coreHandlers];
+const HANDLERS: MockHandler[] = [...staffHandlers, ...mapHandlers, ...discoverHandlers, ...bookingsHandlers, ...profileHandlers, ...coreHandlers];
 
 const json = (status: number, body: unknown): Response =>
   new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
@@ -42,7 +43,11 @@ export function installMockFetch(): void {
     const method = (init?.method ?? 'GET').toUpperCase();
 
     // Odoo REST API (EXPO_PUBLIC_API_BASE_URL).
-    if (url.href.startsWith(API_BASE_URL)) return serve(HANDLERS, url, method, init);
+    if (url.href.startsWith(API_BASE_URL)) {
+      const h = init?.headers as Record<string, string> | undefined;
+      if (h?.['X-Organizer-Id']) setPreviewActingPartner(h['X-Organizer-Id']);
+      return serve(HANDLERS, url, method, init);
+    }
 
     // GoSwing web app's mobile routes (EXPO_PUBLIC_GOSWING_WEB_URL, set to
     // http://preview-web.local by `npm run preview:web`): Google venue

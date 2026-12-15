@@ -27,6 +27,7 @@ import {
   Ticket,
   TriangleAlert,
   UserPen,
+  Users,
   type LucideIcon,
 } from 'lucide-react-native';
 
@@ -41,6 +42,7 @@ import { useProfile, useSettings, usePaymentMethods } from '@/hooks/profile';
 import { useInterestPicker } from '@/hooks/profile/useInterestPicker';
 import { useLanguage, type Lang } from '@/lib/i18n/useLanguage';
 import { cancelDeletion } from '@/lib/api/profile';
+import { useStaffOptional } from '@/providers/StaffProvider';
 import { Avatar, Card, Divider, Notice, Row, SectionTitle, ToggleRow } from './components/ui';
 import { cardLabel } from './components/cards';
 
@@ -52,6 +54,7 @@ const LANGS: ReadonlyArray<{ key: Lang; label: string }> = [
 export default function ProfileTab({ onBack }: Readonly<{ onBack?: () => void }> = {}): ReactElement {
   const { t, i18n } = useTranslation();
   const nav = useAppNav();
+  const staff = useStaffOptional();
   const tabSpace = useTabBarSpace();
   const insets = useSafeAreaInsets();
   const { savedIds } = useEvents();
@@ -312,6 +315,17 @@ export default function ProfileTab({ onBack }: Readonly<{ onBack?: () => void }>
         {/* Account menu */}
         <SectionTitle title={t('profile.home.account')} />
         <Card>
+          {staff && (staff.memberships.length > 0 || staff.invitations.length > 0) ? (
+            <>
+              <Row
+                icon={Users}
+                title={t('staff.menu.title')}
+                subtitle={staff.invitations.length ? t('staff.menu.invites', { count: staff.invitations.length }) : t('staff.menu.sub', { count: staff.memberships.length })}
+                onPress={staff.openSwitcher}
+              />
+              <Divider />
+            </>
+          ) : null}
           <Row icon={UserPen} title={t('profile.home.editProfile')} subtitle={t('profile.home.editProfileSub')} onPress={() => open('editProfile')} />
           <Divider />
           <Row icon={Shield} title={t('profile.accountSettings')} subtitle={t('profile.home.accountSub')} onPress={() => open('account')} />
