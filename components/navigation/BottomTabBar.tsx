@@ -35,9 +35,11 @@ export type BottomTabBarProps = Readonly<{
   activeKey: TabKey;
   onChange: (key: TabKey) => void;
   badges?: Partial<Record<TabKey, number>>;
+  /** Long-press on Profile opens the profile switcher (team access). */
+  onLongPressProfile?: () => void;
 }>;
 
-export default memo(function BottomTabBar({ activeKey, onChange, badges }: BottomTabBarProps): ReactElement {
+export default memo(function BottomTabBar({ activeKey, onChange, badges, onLongPressProfile }: BottomTabBarProps): ReactElement {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const [hint, setHint] = useState<boolean>(false);
@@ -71,6 +73,8 @@ export default memo(function BottomTabBar({ activeKey, onChange, badges }: Botto
                 }
                 onChange(key);
               }}
+              onLongPress={key === 'profile' && onLongPressProfile ? onLongPressProfile : undefined}
+              accessibilityHint={key === 'profile' && onLongPressProfile ? t('staff.tab.profileHint') : undefined}
               className="flex-1 items-center justify-center"
             >
               <View

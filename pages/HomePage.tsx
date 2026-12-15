@@ -15,6 +15,7 @@ import { AppNavProvider, useAppNav } from '@/navigation/AppNav';
 import type { EventTab, Route, TabKey } from '@/navigation/routes';
 import { EventsProvider, useEvents } from '@/providers/EventsProvider';
 import { SocialProvider } from '@/providers/SocialProvider';
+import { StaffProvider, useStaff } from '@/providers/StaffProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useProfile } from '@/hooks/profile/useProfile';
 import { getEventDetailsById } from '@/lib/supabase/events';
@@ -35,6 +36,9 @@ import OrganizerProfilePage from '@/pages/OrganizerProfilePage';
 import CheckoutPage from '@/pages/CheckoutPage';
 import ReservationDetailsRoutePage from '@/pages/ReservationDetailsRoutePage';
 import NotificationsPage from '@/pages/NotificationsPage';
+import StaffWorkspace from '@/screens/staff/StaffWorkspace';
+import ProfileSwitcher from '@/screens/staff/ProfileSwitcher';
+import { Toast } from '@/screens/staff/ui';
 
 const TAB_ROOTS: ReadonlyArray<Readonly<{ key: TabKey; Root: () => ReactElement }>> = [
   { key: 'map', Root: MapTab },
@@ -56,7 +60,9 @@ export default function HomePage(): ReactElement {
   return (
     <EventsProvider userId={userId} fallbackCity={profile?.city ?? null}>
       <SocialProvider userId={userId}>
-        <NavRoot userId={userId} />
+        <StaffProvider>
+          <NavRoot userId={userId} />
+        </StaffProvider>
       </SocialProvider>
     </EventsProvider>
   );
@@ -92,6 +98,7 @@ function Shell({ userId }: Readonly<{ userId: string }>): ReactElement {
   const nav = useAppNav();
   const { isSaved, toggleSaved } = useEvents();
   const bookingsBadge = useBookingsBadge();
+  const staff = useStaff();
   const { t } = useTranslation();
   const [visited, setVisited] = useState<ReadonlySet<TabKey>>(() => new Set<TabKey>([nav.tab]));
 
@@ -147,8 +154,24 @@ function Shell({ userId }: Readonly<{ userId: string }>): ReactElement {
       </View>
 
       {top ? null : (
-        <BottomTabBar activeKey={nav.tab} onChange={(k) => nav.switchTab(k)} badges={{ bookings: bookingsBadge }} />
+        <BottomTabBar
+          activeKey={nav.tab}
+          onChange={(k) => nav.switchTab(k)}
+          badges={{ bookings: bookingsBadge, profile: staff.invitations.length || undefined }}
+          onLongPressProfile={staff.openSwitcher}
+        />
       )}
+
+      {/* Team access: while acting for a partner, its workspace covers the personal app (kept mounted below). */}
+      {staff.acting ? (
+        <View style={[StyleSheet.absoluteFill, styles.staff]} className="bg-surface">
+          <SafeAreaView edges={['top', 'left', 'right']} className="flex-1 bg-surface">
+            <StaffWorkspace key={staff.acting.organizerId} membership={staff.acting} />
+          </SafeAreaView>
+        </View>
+      ) : null}
+      <ProfileSwitcher />
+      <Toast message={staff.toast} />
     </SafeAreaView>
   );
 }
@@ -239,4 +262,5 @@ const styles = StyleSheet.create({
   shown: { zIndex: 1, opacity: 1 },
   // Kept laid out at full size (see the note in the shell), just invisible.
   hidden: { zIndex: 0, opacity: 0 },
+  staff: { zIndex: 20 },
 });
